@@ -37,10 +37,12 @@ app.use('/api', (req, res, next) => classEnabled() ? next()
 function mountApi(deps, target = app) {
     // 초기 앱(docs/MVP.md): 과제와 퀴즈는 CLASS_FEATURES 에 이름을 넣어야 켜진다(기본 꺼짐, 아스트라 T03 D-T03-6, C-T02-9)
     const features = new Set(String(process.env.CLASS_FEATURES || '').split(',').map(x => x.trim()).filter(Boolean));
-    const routers = ['./lib/rooms', './lib/lessons', './lib/strokes', './lib/people', './lib/polls', './lib/plan', './lib/materials'];
-    if (features.has('tasks')) routers.push('./lib/tasks');
-    if (features.has('quiz')) routers.push('./lib/quiz', './lib/quiz-gen');
-    for (const m of routers) target.use('/api', require(m).createRouter(deps));
+    // require 는 반드시 글자 그대로 적는다: 변수로 부르면 Vercel 묶음에서 파일이 빠져 API 전체가 멈춘다(2026-12-12 실제로 겪음)
+    const routers = [require('./lib/rooms'), require('./lib/lessons'), require('./lib/strokes'), require('./lib/people'),
+        require('./lib/polls'), require('./lib/plan'), require('./lib/materials')];
+    if (features.has('tasks')) routers.push(require('./lib/tasks'));
+    if (features.has('quiz')) routers.push(require('./lib/quiz'), require('./lib/quiz-gen'));
+    for (const r of routers) target.use('/api', r.createRouter(deps));
     return target;
 }
 

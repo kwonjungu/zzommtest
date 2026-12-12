@@ -132,3 +132,14 @@ test('잘못된 JSON 은 400 bad_json(원문 오류가 새지 않음)', async ()
         assert.strictEqual((await r.json()).error, 'bad_json');
     } finally { s.close(); }
 });
+
+test('Vercel 묶음: 서버 코드는 require 를 글자 그대로만 쓰고 public/ 의 ES 모듈을 부르지 않으며, lib/shapes.js 사본이 원본과 같다', () => {
+    const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..');
+    const files = ['server.js', ...fs.readdirSync(path.join(root, 'lib')).filter(f => f.endsWith('.js')).map(f => 'lib/' + f), ...fs.readdirSync(path.join(root, 'lib/shared')).map(f => 'lib/shared/' + f)];
+    for (const f of files) {
+        const code = fs.readFileSync(path.join(root, f), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+        assert.doesNotMatch(code, /\brequire\((?!['"])/, f + ': 변수로 부른 require');
+        assert.doesNotMatch(code, /\brequire\(['"][./]*public\//, f + ': public 모듈 require');
+    }
+    assert.strictEqual(fs.readFileSync(path.join(root, 'lib/shapes.js'), 'utf8').replace(/\r\n/g, '\n'), require('../scripts/build-shapes').build());
+});
