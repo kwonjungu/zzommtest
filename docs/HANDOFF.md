@@ -29,7 +29,7 @@ lib/zzoom/routes.js, public/zzoom/api.js, firestore.rules 와 견줘 고친 것:
 - 수정 전 원본: 스크래치패드 DESIGN.before.md(임시)
 
 ## 3차 초안(2026-12-12, 별도 저장소로 분리 — 사용자 결정)
-- 저장소 kwonjungu/zzoom-class(비공개), Vercel 프로젝트 zzoom-class, 서울 icn1. https://zzoom-class.vercel.app/api/health 가 region icn1 로 응답(확인함)
+- 저장소 kwonjungu/zzoom(공개), Vercel 프로젝트 zzoom-class, 서울 icn1. https://zzoom-class.vercel.app/api/health 가 region icn1 로 응답(확인함)
 - 데이터는 쭘과 같은 Firestore DB zzoom, 같은 Redis(class_, class: 접두사). 교사는 구글 로그인(교사 코드 안은 버림). 쭘 코드는 필요한 것만 복사
 - 환경변수: FIREBASE_* 웹 설정 6개, KV_REST_API_URL/TOKEN 은 AIroom 에서 복사, CLASS_CODE_SECRET 새로 만듦.
   **FIREBASE_SERVICE_ACCOUNT 는 민감 값이라 CLI 로 못 옮김 — 사용자가 Vercel 화면에서 넣어야 함**

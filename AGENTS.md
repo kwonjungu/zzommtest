@@ -7,7 +7,7 @@
 
 | 항목 | 값 | 까닭 |
 |---|---|---|
-| 저장소 | GitHub `kwonjungu/zzoom-class`(비공개) | AIroom 과 분리 |
+| 저장소 | GitHub `kwonjungu/zzoom`(공개) | AIroom 과 분리 |
 | 배포 | 새 Vercel 프로젝트 `zzoom-class`, 함수 지역 **서울 icn1**(`vercel.json` regions) | 지연을 최대한 줄이기 위해 |
 | 실시간 DB | AIroom 과 **같은** Firebase 프로젝트의 Firestore DB `zzoom`(asia-northeast3 서울). 모음 이름은 `class_` 로 시작 | 쭘 것을 같이 쓴다 |
 | 비밀 저장 | AIroom 과 **같은** Upstash Redis. 키는 모두 `class:` 접두사 | 쭘 키와 섞이지 않게 |

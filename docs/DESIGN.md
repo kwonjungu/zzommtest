@@ -14,7 +14,7 @@
 
 | 항목 | 결정 |
 |---|---|
-| 위치 | 별도 저장소 kwonjungu/zzoom-class(비공개), 별도 웹 zzoom-class.vercel.app, 함수 지역 서울(icn1) |
+| 위치 | 별도 저장소 kwonjungu/zzoom(공개), 별도 웹 zzoom-class.vercel.app, 함수 지역 서울(icn1) |
 | 데이터 | 쭘과 같은 Firebase 프로젝트의 Firestore DB zzoom(서울)과 같은 Upstash Redis를 함께 쓴다. 모음은 class_, Redis 키는 class: 로 시작해 쭘과 섞지 않는다 |
 | 교사 확인 | 구글 로그인 |
 | 학생 입장 | 반 코드와 번호(별명) — 이메일과 실명 없이 운영 |
