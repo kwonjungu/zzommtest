@@ -67,7 +67,7 @@ lib/zzoom/routes.js, public/zzoom/api.js, firestore.rules 와 견줘 고친 것:
 ## 2026-12-12 저녁: 초기 앱 이어 붙임
 - 자료 올리기, 수업 순서, 이전과 다음, 질문 띄우기가 한 흐름으로 돈다. 확인: `node scripts/dev-fake.js 3310` 뒤 `python tests/mvp_e2e.py http://localhost:3310 <사진 폴더>`(흉내 서버, 규칙 제외).
 - Storage 규칙 게시함(`class/` 클라이언트 접근 모두 막음). 새 판 7cdfbba6-6597-4114-b195-bb18e9ed703c, 되돌리기 `rules/publish-storage.js --rollback 98bd9ac9-0938-4f2f-8c0c-f8605575ccac`.
-  **AIroom 저장소의 storage.rules 에는 아직 반영하지 않았다.** 그 파일을 그대로 다시 게시하면 class 잠금이 풀린다.
-- Vercel 에서 API 전체가 not_ready 였던 원인 두 가지(변수 require, ES 모듈 require)를 고쳤다. 1단계 운영본(8f5abf7)도 같은 상태라 새로 배포해야 풀린다.
+  AIroom storage.rules 에도 반영해 feat/meeting 에 푸시했다. main 과 운영 브랜치에는 아직 없으니 그쪽 파일로 다시 게시하면 class 잠금이 풀린다.
+- Vercel 에서 API 전체가 not_ready 였던 원인 두 가지(변수 require, ES 모듈 require)를 고쳤다. 같은 날 저녁 운영 주소에 새로 배포했다.
 - plan, assets, drafts Firestore 규칙은 아직 게시하지 않았다(화면은 서버를 거쳐 읽으므로 없어도 돈다).
 - 남은 것: 실제 구글 로그인으로 한 바퀴, 실제 Storage 올리기 확인, 그 뒤 촘촘한 감사.
