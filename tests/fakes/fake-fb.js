@@ -46,12 +46,15 @@ function createFakeFb({ now = Date.now } = {}) {
             const slice = all.slice(start, start + pageSize);
             return { docs: slice.map(p => ({ id: p.slice(coll.length + 1), data: clone(docs.get(p)) })), next: start + pageSize < all.length ? String(start + pageSize) : null };
         },
-        async query(coll, { where = [], orderBy, limit } = {}) {
+        async query(coll, { where = [], orderBy, limit, select } = {}) {
             touch();
+            if (Array.isArray(select)) calls.lastSelect = select;
             let out = children(coll).map(p => ({ id: p.slice(coll.length + 1), data: clone(docs.get(p)) }))
                 .filter(d => where.every(([f, op, v]) => d.data[f] !== undefined && cmp[op](d.data[f], v)));
             if (orderBy) out.sort((a, b) => (a.data[orderBy[0]] > b.data[orderBy[0]] ? 1 : -1) * (orderBy[1] === 'desc' ? -1 : 1));
-            return limit ? out.slice(0, limit) : out;
+            out = limit ? out.slice(0, limit) : out;
+            if (Array.isArray(select)) out = out.map(d => ({ id: d.id, data: Object.fromEntries(select.filter(f => d.data[f] !== undefined).map(f => [f, d.data[f]])) }));
+            return out;
         },
         async batch(ops) { touch(); await opHook('batch', ops[0]?.path); await pause('batch', ops.map(o => o.path)); if (ops.length > 500) throw new Error('batch 500 초과'); for (const o of ops) if (o.op === 'update' && !docs.has(o.path)) throw new Error('not found'); for (const o of ops) write[o.op](o.path, o.data); },
         runTransaction(fn) {

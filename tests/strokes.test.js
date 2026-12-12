@@ -191,6 +191,18 @@ test('감사 4차 M1: 함께 쪽에 옛 선이 500개를 넘어도 쪽 지우기
     } finally { s.close(); }
 });
 
+test('감사 5차 N2: 쪽 지우기는 지울 선을 epoch 필드만 골라 읽는다(점 배열을 받지 않음)', async () => {
+    const s = await setup();
+    try {
+        for (let i = 0; i < 5; i++) s.fb.docs.set(`class_lessons/${LID}/strokes/kold${String(i).padStart(10, '0')}`, { ...pen(), page: 1, epoch: 0, by: 't', at: 1 });
+        delete s.fb.calls.lastSelect;
+        const r = await s.call('POST', `/lessons/${LID}/pages/1/clear`, { teacher: 'u1', body: {} });
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(r.body.removed, 5);
+        assert.deepStrictEqual(s.fb.calls.lastSelect, ['epoch']);
+    } finally { s.close(); }
+});
+
 test('선 하나 지우기: 학생은 자기 선만, 교사는 아무 선이나, 장부 되돌림', async () => {
     const s = await setup();
     try {

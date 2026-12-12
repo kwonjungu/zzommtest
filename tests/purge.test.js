@@ -168,3 +168,16 @@ test('감사 4차 M2: 인증 기록 삭제가 실패하면 다시 시도 목록�
     assert.ok((fb.calls.authDeleted || []).includes(OLD), '다음 실행에서 인증 기록 삭제');
     assert.deepStrictEqual(Object.keys((await redis.hgetall(AUTH_RETRY_KEY)) || {}), []);
 });
+
+test('감사 5차 N1: 다시 시도 목록의 교사가 그 사이 다시 동의했으면 인증 기록을 지우지 않고 목록에서만 뺀다', async () => {
+    const { fb, redis, now } = setup();
+    const { AUTH_RETRY_KEY } = require('../lib/rooms');
+    const BACK = 'uidback0003';
+    await redis.hset(AUTH_RETRY_KEY, { [BACK]: now() - 86400000 });
+    await fb.set(`class_teachers/${BACK}`, { name: '돌아온', consentVer: 1, lastLoginAt: now() });   // 다시 동의함(살아 있는 계정)
+    const out = await createPurge({ fb, redis, now }).run({ budgetMs: 60000 });
+    assert.ok(!(fb.calls.authDeleted || []).includes(BACK), '살아 있는 계정의 인증 기록은 지우지 않음');
+    assert.strictEqual(out.authKept, 1);
+    assert.deepStrictEqual(Object.keys((await redis.hgetall(AUTH_RETRY_KEY)) || {}), [], '목록에서는 뺌');
+    assert.strictEqual(fb.docs.has(`class_teachers/${BACK}`), true);
+});

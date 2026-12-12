@@ -113,8 +113,9 @@ async function mountBoard(el, ctx) {
     const coll = mine ? `class_lessons/${lid}/mine/${ctx.sid}/strokes` : `class_lessons/${lid}/strokes`;
     api.watchQuery(coll, { where: [['page', '==', page]] }, docs => { mainList = docs; render(); }, onDenied)
       .then(off => { offMain = off; }).catch(e => toast(errText(e)));
-    // 쪽 지우기 세대: 함께 쪽만 규칙이 읽기를 허락한다(각자 쪽은 저장 오류 stale_epoch 로 맞춘다)
-    if (!mine) api.watchDoc(`class_lessons/${lid}/pages/p${page}`, d => {
+    // 쪽 지우기 세대: 함께 쪽은 pages, 각자 쪽은 mine/{sid}/pages 를 구독한다(감사 1차 F8 남은 부분 — 각자 쪽을 지운 뒤 새로 고쳐도 지금 세대 선이 보이게)
+    const pageDoc = mine ? `class_lessons/${lid}/mine/${ctx.sid}/pages/p${page}` : `class_lessons/${lid}/pages/p${page}`;
+    api.watchDoc(pageDoc, d => {
       const e = Number(d?.epoch) || 0;
       if (e !== epoch) { epoch = e; board.setPage(page, epoch); render(); }
     }, onDenied).then(off => { offPage = off; }).catch(() => {});
