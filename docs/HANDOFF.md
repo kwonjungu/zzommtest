@@ -28,13 +28,21 @@ lib/zzoom/routes.js, public/zzoom/api.js, firestore.rules 와 견줘 고친 것:
 - 9장 규칙 표, 10장 API(teacher, code, join, allow, refresh), 11-1 DESIGN.md(애플 토큰) 적용표, 12-1 1단계 작업 묶음 7개, 13장 기본값 5개 추가
 - 수정 전 원본: 스크래치패드 DESIGN.before.md(임시)
 
+## 3차 초안(2026-12-12, 별도 저장소로 분리 — 사용자 결정)
+- 저장소 kwonjungu/zzoom-class(비공개), Vercel 프로젝트 zzoom-class, 서울 icn1. https://zzoom-class.vercel.app/api/health 가 region icn1 로 응답(확인함)
+- 데이터는 쭘과 같은 Firestore DB zzoom, 같은 Redis(class_, class: 접두사). 교사는 구글 로그인(교사 코드 안은 버림). 쭘 코드는 필요한 것만 복사
+- 환경변수: FIREBASE_* 웹 설정 6개, KV_REST_API_URL/TOKEN 은 AIroom 에서 복사, CLASS_CODE_SECRET 새로 만듦.
+  **FIREBASE_SERVICE_ACCOUNT 는 민감 값이라 CLI 로 못 옮김 — 사용자가 Vercel 화면에서 넣어야 함**
+- 처음 한 번 콘솔 일: Firebase 구글 로그인 켜기, 승인 도메인에 zzoom-class.vercel.app 추가
+- 어드바이저(Codex gpt-6.3-astra high) 위임: docs/advisor/
+
 ## 남은 일
 1. 설계서 내용을 사용자와 확정 → 사용자 전역 규칙대로 **한/글(HWPX)로 변환**해 전달(md-to-hwp 스킬). md는 원고로 둔다.
 2. 1단계 개발(반·수업 열기, 학생 입장, 도형 판서, 접속 좌석표) — 착수 전 사용자 확인.
 
 ## 지켜야 할 것
-- 저장소 지금 브랜치 `feat/meeting`(추적 안 된 docs/design-team/, public/testpage/ 있음 — 건드리지 말 것)
-- Vercel 무료 한도: 운영 브랜치 `claude/school-admin-portal-APgza` 에만 푸시
-- 쭘 서버 `lib/zzoom` 은 수정하지 않는다(백암이 디자인 개편 원칙: 엔진·서버 금지 → 새 lib/class 로 분리)
+- 고정 세팅은 저장소 맨 위 CLAUDE.md(= AGENTS.md) 표가 기준이다. 바꾸지 않는다.
+- AIroom 저장소는 읽기만 한다(쭘 원본). 공유 DB 와 Redis 의 쭘 자료는 읽지도 쓰지도 않는다.
+- 푸시는 사용자가 요청할 때만, main 이 운영 배포.
 - 모든 작업은 독립 감사 2회 연속 통과 뒤 확정, 운영 주소에서 확인
-- 학생 개인정보는 외부 AI(Solar·JEV 등)에 보내지 않는다(학생 1, 학생 2로 치환)
+- 학생 개인정보는 외부 AI(Solar, JEV 등)에 보내지 않는다(학생 1, 학생 2로 치환)
