@@ -11,11 +11,13 @@ function home() {
       h('div', { class: 'card' },
         h('h2', {}, '학생이에요'),
         h('p', {}, '선생님이 나눠 준 코드 카드를 준비하세요.'),
-        h('button', { class: 'btn-primary btn-kid', type: 'button', onclick: () => go('student') }, '코드로 들어가기')),
+        h('button', { class: 'btn-primary btn-kid', type: 'button', onclick: () => go('student') }, '코드로 들어가기'),
+        h('p', {}, h('a', { class: 'help-link', href: '/help/student.html' }, '학생 사용 방법'))),
       h('div', { class: 'card' },
         h('h2', {}, '선생님이에요'),
         h('p', {}, '구글 계정으로 로그인해 반을 만들고 수업을 엽니다.'),
-        h('button', { class: 'btn-ghost', type: 'button', onclick: () => go('teacher') }, '선생님으로 시작'))
+        h('button', { class: 'btn-ghost', type: 'button', onclick: () => go('teacher') }, '선생님으로 시작'),
+        h('p', {}, h('a', { class: 'help-link', href: '/help/teacher.html' }, '선생님 사용 방법')))
     )));
 }
 
