@@ -102,7 +102,16 @@ async function teacherHeaders() {
   if (!u) throw new ApiError(401, 'login_required', '다시 로그인해 주세요.');
   return { Authorization: 'Bearer ' + await u.getIdToken() };
 }
-const tcall = async (method, path, body) => request(method, path, { body, headers: await teacherHeaders() });
+// 동의 판 번호가 바뀌면 서버는 교사 쓰기 어디서든 403 consent_required 를 준다(감사 2차 N3). 한 곳에서 동의 화면으로 돌린다.
+let consentHandler = null;
+export const setConsentHandler = fn => { consentHandler = fn; };
+const tcall = async (method, path, body) => {
+  try { return await request(method, path, { body, headers: await teacherHeaders() }); }
+  catch (e) {
+    if (e instanceof ApiError && e.status === 403 && e.code === 'consent_required' && consentHandler) { try { consentHandler(e); } catch { /* 화면 전환 실패는 원래 오류로 */ } }
+    throw e;
+  }
+};
 
 // ---- 맞춤 토큰('class' 앱) ----
 // 수업 토큰에도 rid 클레임이 있어 반 자료 읽기 규칙을 함께 지난다(rules/firestore.class.rules). 그래서 'class' 앱에는
@@ -166,12 +175,13 @@ async function teacherToken(rid, lid) {
     : tcall('POST', `/rooms/${enc(rid)}/teacher`, {});                    // { token, until }
 }
 // 교사의 맞춤 토큰으로 'class' 앱 로그인(lid 가 있으면 수업 토큰)
+// 돌려주는 값: { f, status, review } — review 이면 이미 끝난 수업(3시간 자동 닫기 등, 감사 2차 N1)
 export async function teacherEnterRoom(rid, lid = '') {
   const r = await teacherToken(rid, lid);
   const f = await classSignIn(r.token);
   classCtx = { kind: 'teacher', rid, lid };
   startRefresh();
-  return f;
+  return { f, status: r.status || '', review: !!r.review };
 }
 
 // ================= 학생 출입증 =================

@@ -9,6 +9,9 @@ const { createAuth } = require('../lib/auth');
 const { createRouter, CONSENT_VER, roomCodesKey } = require('../lib/rooms');
 const { K } = require('../lib/shared/redis');
 
+// 운영(Vercel)처럼 요청자 IP 를 x-real-ip 에서 읽게 한다(감사 2차 N4)
+process.env.VERCEL = '1';
+
 function setup() {
     let t = 1_800_000_000_000;
     const now = () => t;
@@ -18,12 +21,11 @@ function setup() {
     const google = { verify: async tok => { if (!tok.startsWith('u')) throw Object.assign(new Error('x'), { status: 401, code: 'id_token_invalid' }); return { uid: tok, name: '' }; } };
     const auth = createAuth({ fb, redis, google, now });
     const app = express();
-    app.set('trust proxy', true);   // server.js 와 같게: req.ip 는 X-Forwarded-For 에서
     app.use('/api', createRouter({ fb, redis, auth, now, env: { CLASS_CODE_SECRET: 'test-secret' } }));
     const srv = app.listen(0);
     const base = `http://127.0.0.1:${srv.address().port}/api`;
     async function call(method, path, { body, teacher, pass, ip = '1.1.1.1', dev } = {}) {
-        const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': ip };
+        const headers = { 'Content-Type': 'application/json', 'X-Real-IP': ip };
         if (teacher) headers.Authorization = 'Bearer ' + teacher;
         if (pass) headers['X-Class-Pass'] = pass;
         if (dev) headers['X-Device-Id'] = dev;
@@ -379,7 +381,63 @@ test('감사 F11: 우리 오류가 아닌 것은 원문을 숨기고, GET /rooms
         assert.strictEqual(r.body.rooms[0].liveLid, '');
         const p = `class_rooms/${room.room.rid}/access/now`;
         const acc = s.fb.docs.get(p); acc.liveLid = 'labcdefghijkl'; s.fb.docs.set(p, acc);
+        s.fb.docs.set('class_lessons/labcdefghijkl', { rid: room.room.rid, status: 'live', closeAt: s.now() + 3600000 });
         r = await s.call('GET', '/rooms', { teacher: 'u1' });
         assert.strictEqual(r.body.rooms[0].liveLid, 'labcdefghijkl');
+    } finally { s.close(); }
+});
+
+test('감사 2차 N1: 자동 닫기가 지난 수업은 반 목록에 liveLid 로 나오지 않고 그 자리에서 닫힌다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const room = await makeRoom(s);
+        const rid = room.room.rid, p = `class_rooms/${rid}/access/now`;
+        const acc = s.fb.docs.get(p); acc.liveLid = 'lexpiredexpir'; s.fb.docs.set(p, acc);
+        s.fb.docs.set('class_lessons/lexpiredexpir', { rid, status: 'live', closeAt: s.now() + 1000 });
+        s.tick(4 * 3600000);
+        let r = await s.call('GET', '/rooms', { teacher: 'u1' });
+        assert.strictEqual(r.body.rooms[0].liveLid, '');
+        assert.strictEqual(s.fb.docs.get('class_lessons/lexpiredexpir').status, 'ended');
+        assert.strictEqual(s.fb.docs.get(p).liveLid, '');
+        r = await s.call('POST', '/teacher/session', { teacher: 'u1', body: {} });
+        assert.strictEqual(r.body.rooms[0].liveLid, '');
+        // 이미 끝난 수업, 없는 수업도 ''
+        acc.liveLid = 'lgonegonegone'; s.fb.docs.set(p, acc);
+        r = await s.call('GET', '/rooms', { teacher: 'u1' });
+        assert.strictEqual(r.body.rooms[0].liveLid, '');
+    } finally { s.close(); }
+});
+
+test('감사 2차 N7: 같은 교사가 동시에 반을 만들어도 학생 칸 합계 30명을 넘지 않는다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const rs = await Promise.all([1, 2, 3].map(i => s.call('POST', '/rooms', { teacher: 'u1', body: { name: '반' + i, seats: 20 } })));
+        assert.strictEqual(rs.filter(r => r.status === 201).length, 1, JSON.stringify(rs.map(r => r.status)));
+        assert.ok(rs.every(r => r.status === 201 || r.status === 409));
+        const total = (await s.call('GET', '/rooms', { teacher: 'u1' })).body.rooms.reduce((a, r) => a + r.seats, 0);
+        assert.ok(total <= 30, String(total));
+        // 잠금은 끝나면 풀린다: 다음 만들기는 합계 검사로 판정
+        const r = await s.call('POST', '/rooms', { teacher: 'u1', body: { name: '반4', seats: 10 } });
+        assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+    } finally { s.close(); }
+});
+
+test('감사 2차 N4: 요청자가 쓴 X-Forwarded-For 는 무시하고 Vercel 의 x-real-ip 만 믿는다', async () => {
+    const { clientIp } = require('../lib/rooms');
+    const req = h => ({ get: k => h[k.toLowerCase()], socket: { remoteAddress: '10.0.0.9' } });
+    assert.strictEqual(clientIp(req({ 'x-forwarded-for': '6.6.6.6, 1.2.3.4', 'x-real-ip': '1.2.3.4' }), { VERCEL: '1' }), '1.2.3.4');
+    assert.strictEqual(clientIp(req({ 'x-forwarded-for': '6.6.6.6' }), { VERCEL: '1' }), '10.0.0.9');
+    assert.strictEqual(clientIp(req({ 'x-real-ip': '6.6.6.6' }), {}), '10.0.0.9');   // Vercel 밖에서는 머리를 믿지 않음
+});
+
+test('감사 2차 N6: /refresh 는 출입증 확인보다 횟수를 먼저 센다(가짜 출입증도 분당 10번에서 429)', async () => {
+    const s = setup();
+    try {
+        let last;
+        for (let i = 0; i < 11; i++) last = await s.call('POST', '/refresh', { pass: 'not-a-real-pass' });
+        assert.strictEqual(last.status, 429);
+        assert.ok(last.headers.get('retry-after'));
     } finally { s.close(); }
 });

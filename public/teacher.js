@@ -9,6 +9,14 @@ const MAX_STUDENTS = 30;   // 교사 1명당 학생 칸 합계(설계서 5-1)
 let me = null;             // { name, consentVer }
 let rooms = [];
 
+// 동의서 판이 바뀌어 서버가 consent_required 를 주면 동의 단계로 돌린다(감사 2차 N3)
+api.setConsentHandler(() => {
+  try { api.classSignOut(); } catch { /* 이미 나감 */ }
+  sessionStorage.removeItem('class_consent_pending');
+  toast('동의서가 바뀌었어요. 다시 동의해 주세요.');
+  consentStep();
+});
+
 export async function startTeacher() {
   history.replaceState(null, '', '#teacher');
   show(h('p', { class: 'muted' }, '불러오는 중…'));
@@ -186,7 +194,16 @@ async function startLesson(room) {
   try {
     let lid = room.liveLid;
     if (!lid) { const r = await api.openLesson(room.rid); lid = r.lid; room.liveLid = lid; }   // 이미 진행 중이면 그 수업(409 lesson_live)
-    await api.teacherEnterRoom(room.rid, lid);
+    let entered = await api.teacherEnterRoom(room.rid, lid);
+    // 목록에는 '수업 중'이었지만 이미 끝난 수업(닫지 않고 3시간이 지남)이면 끝난 화면에 가두지 않고 새 수업을 연다(감사 2차 N1)
+    if (entered.review || entered.status === 'ended') {
+      await api.classSignOut();
+      room.liveLid = '';
+      toast('지난 수업은 저절로 닫혔어요. 새 수업을 열어요.');
+      const r = await api.openLesson(room.rid); lid = r.lid; room.liveLid = lid;
+      entered = await api.teacherEnterRoom(room.rid, lid);
+      if (entered.review || entered.status === 'ended') throw new Error('새 수업을 열지 못했어요. 잠시 뒤 다시 해 주세요.');
+    }
     mountLesson({ role: 'teacher', room, lid, api, onExit: () => { room.liveLid = ''; api.classSignOut(); roomsView(); } });
   } catch (e) { toast(errText(e)); roomsView(); }
 }

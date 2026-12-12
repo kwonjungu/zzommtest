@@ -19,8 +19,8 @@ async function plug(el, mount, ctx, label) {
   }
 }
 
-// 수업 문서의 page 는 0부터, 판서 쪽은 1부터(lib/lessons.js 와 lib/shapes.js). 판서 쪽 = 수업 쪽 + 1
-const drawPage = l => (Number(l?.page) || 0) + 1;
+// 수업 문서의 page 와 판서 쪽은 둘 다 1부터 센다(lib/lessons.js, lib/shapes.js, 감사 2차 N2)
+const drawPage = l => Number(l?.page) || 1;
 const isRetry = e => !e || e.status === 0 || e.status >= 500 || e.code === 'network';
 
 // ---- 판서 ----
@@ -150,7 +150,7 @@ async function mountSeats(el, ctx) {
   let people = {}, hands = [], nicks = {};
   const offs = [];
   function draw() {
-    const { summary } = S.renderSeats(grid, { seats: Number(room.seats) || 0, people, hands, nicks, teacherPage: ctx.lesson ? (Number(ctx.lesson.page) || 0) : null });
+    const { summary } = S.renderSeats(grid, { seats: Number(room.seats) || 0, people, hands, nicks, teacherPage: ctx.lesson ? drawPage(ctx.lesson) : null });
     head.textContent = `접속 ${summary.online}명` + (summary.alerts ? `, 살펴볼 학생 ${summary.alerts}명` : '') + (summary.hands ? `, 손 ${summary.hands}명` : '');
   }
   const denied = (e, kind) => { if (kind === 'other') toast('좌석표 연결이 잠깐 끊겼어요.'); };
@@ -198,7 +198,7 @@ async function mountStudentBar(el, ctx) {
     send: body => api.studentCall('POST', `${path}/heartbeat`, body),
     beaconUrl: `/api${path}/heartbeat`,
     pass: api.passValue(),
-    getPage: () => Number(ctx.lesson?.page) || 0
+    getPage: () => drawPage(ctx.lesson)
   });
   let up = false;
   const hand = h('button', { class: 'btn-primary', type: 'button', style: 'min-height:56px;font-size:20px' }, '✋ 손들기');

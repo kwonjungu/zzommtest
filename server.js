@@ -2,7 +2,7 @@
 'use strict';
 const express = require('express');
 const app = express();
-app.set('trust proxy', true);
+// trust proxy 를 켜지 않는다: 요청자 IP 는 lib/rooms.js clientIp 가 Vercel 머리(x-real-ip)에서 직접 읽는다(감사 2차 N4)
 
 // 서비스 계정 값이 읽히는지만 본다(값은 절대 내보내지 않는다). JSON 또는 base64 JSON — AIroom lib/zzoom/fb.js 와 같은 규칙.
 function serviceAccountOk(raw = process.env.FIREBASE_SERVICE_ACCOUNT) {

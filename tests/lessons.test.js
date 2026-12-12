@@ -251,3 +251,20 @@ test('형식 틀린 rid 와 lid 는 404', async () => {
         assert.strictEqual((await s.call('POST', `/lessons/bad/state`, { teacher: 'u1', body: { page: 1 } })).status, 404);
     } finally { s.close(); }
 });
+
+test('감사 2차 N5: 수업 토큰 uid 는 고정(교사는 교사와 반, 학생은 sid 로, 반 토큰과 같은 규칙)', async () => {
+    const s = await setup();
+    try {
+        const { tokenUid } = require('../lib/rooms');
+        const lid = (await s.call('POST', `/rooms/${RID}/lessons`, { teacher: 'u1' })).body.lid;
+        await s.call('POST', `/lessons/${lid}/teacher-token`, { teacher: 'u1' });
+        await s.call('POST', `/lessons/${lid}/teacher-token`, { teacher: 'u1' });
+        const [a, b] = s.fb.calls.tokens.slice(-2).map(x => x.uid);
+        assert.strictEqual(a, b);
+        assert.strictEqual(a, tokenUid('teacher:u1:' + RID));
+        assert.ok(a.startsWith('cl_') && !a.includes('u1'));
+        const r = await s.call('POST', `/lessons/${lid}/token`, { student: `${RID}:3:${SID3}:1` });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        assert.strictEqual(s.fb.calls.tokens.at(-1).uid, tokenUid(SID3));
+    } finally { s.close(); }
+});
