@@ -53,9 +53,10 @@ async function submitCode(code, nick) {
     return waitView();
   } catch (e) {
     if (e.code === 'nick_required') return nickView(code);
-    if (e.code === 'blocked') return blockedView(e.extra.blockedUntil);
-    if (e.code === 'bad_code' || e.status === 404 || e.status === 400) return codeView('', '코드가 맞지 않아요. 카드를 다시 확인해요.');
+    if (e.code === 'blocked') return blockedView(e.extra.until);
+    if (e.code === 'code_wrong' || e.status === 404 || e.status === 400) return codeView('', '코드가 맞지 않아요. 카드를 다시 확인해요.');
     if (e.status === 429) return codeView(code, '잠시 뒤에 다시 눌러 주세요.');
+    if (e.code === 'realtime_failed' && api.loadPass()) return handleOut(e);   // 입장은 됐고 실시간 연결만 실패: 다시 들어가기
     return codeView(code, errText(e));
   }
 }
@@ -107,10 +108,16 @@ async function enterLesson(lid) {
   stopWait();
   const p = api.loadPass();
   if (!p) return codeView();
-  try { const r = await api.refresh(); if (!r.lid) return waitView(); lid = r.lid; } catch (e) { return handleOut(e); }
+  let sid = '';
+  try {
+    const r = await api.studentEnterLesson(lid, l => { if (l === '') endedView(); });
+    if (!r.lid) return waitView();
+    if (r.lid !== lid) return enterLesson(r.lid);
+    sid = (await api.classClaims()).sid || '';
+  } catch (e) { return handleOut(e); }
   inLid = lid;
   mountLesson({
-    role: 'student', room: { rid: p.rid, name: '' }, lid, no: p.no, api,
+    role: 'student', room: { rid: p.rid, name: p.roomName || '' }, lid, no: p.no, sid, api,
     onExit: async reason => {
       inLid = '';
       if (!reason) return leave();
@@ -134,7 +141,7 @@ function endedView() {
 function handleOut(e) {
   if (api.isKicked(e)) {
     api.clearPass(); api.classSignOut();
-    if (e.code === 'blocked' || e.extra?.blockedUntil) return blockedView(e.extra.blockedUntil, true);
+    if (e.code === 'blocked' || e.extra?.until) return blockedView(e.extra.until, true);
     return kickedView();
   }
   show(h('section', { class: 'section center' },

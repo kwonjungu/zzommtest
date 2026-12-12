@@ -93,6 +93,7 @@
         allow read: if clLTeacher() || clLMe(sid);
         allow write: if false;
         match /strokes/{id} { allow read: if clLTeacher() || clLMe(sid); allow write: if false; }
+        match /pages/{p} { allow read: if clLTeacher() || clLMe(sid); allow write: if false; }   // 각자 쪽 지우기 세대(감사 F8)
       }
     }
 

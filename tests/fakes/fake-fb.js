@@ -84,6 +84,7 @@ function createFakeFb({ now = Date.now } = {}) {
             // 바이트를 넣지 않은 가짜 파일은 undefined(= 내용을 모름, 서버는 머리 확인을 건너뜀). 실제 어댑터는 Buffer 또는 null 만 준다.
             async head(n, len = 32) { touch(); const o = objects.get(n); if (!o) return null; if (!o.head) return undefined; return Buffer.from(o.head).subarray(0, len); }
         },
+        async deleteAuthUser(uid) { touch(); (calls.authDeleted ||= []).push(uid); },
         async createCustomToken(uid, claims) { touch(); calls.tokens.push({ uid, claims: clone(claims) }); return 'fake.' + Buffer.from(JSON.stringify({ uid, claims })).toString('base64url'); },
         // 시험 도우미: 브라우저가 Storage 에 직접 올린 것처럼
         put(name, size, contentType, head) { objects.set(name, { size, contentType, timeCreated: now(), head }); }

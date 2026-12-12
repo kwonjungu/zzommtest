@@ -33,10 +33,30 @@ app.get('/api/config', (req, res) => {
 app.use('/api', (req, res, next) => classEnabled() ? next()
     : res.status(503).json({ error: 'class_disabled', message: '쭘 수업을 잠시 쉬고 있어요.' }));
 
-// 라우터 조립: 저장소가 없으면(서비스 계정이나 Redis 미설정) 503
-function mountApi(deps) {
+// 라우터 조립: 저장소가 없으면(서비스 계정이나 Redis 미설정) 503. target 을 받아 시험에서도 같은 조립을 쓴다
+function mountApi(deps, target = app) {
     const routers = ['./lib/rooms', './lib/lessons', './lib/strokes', './lib/people'];
-    for (const m of routers) app.use('/api', require(m).createRouter(deps));
+    for (const m of routers) target.use('/api', require(m).createRouter(deps));
+    return target;
+}
+
+// 공통 오류 처리기(감사 F11): 각 라우터는 자기 ClassError 만 답하고 그 밖의 오류는 여기로 넘긴다.
+// ClassError 는 status 와 code 그대로, 그 밖은 원문(내부 주소, Google API 문구)을 내보내지 않고 일반 문구로.
+function errorHandler(err, req, res, next) {
+    if (res.headersSent) return next(err);
+    const { ClassError } = require('./lib/shared/util');
+    if (err instanceof ClassError) {
+        if (err.status === 429 && err.extra?.retryAfter) res.set('Retry-After', String(err.extra.retryAfter));
+        return res.status(err.status).json({ error: err.code, message: err.message });
+    }
+    if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'bad_json', message: '요청 형식이 올바르지 않습니다.' });
+    if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'too_large', message: '보낸 자료가 너무 큽니다.' });
+    console.error('[class]', req.method, req.path, err && (err.code || ''), err && err.message);
+    // 저장소 장애(구글 API 5xx, 시간 초과, 연결 끊김)는 다시 시도해도 되는 503, 그 밖은 500
+    const upstream = err && (Number(err.status) >= 500 || /deadline|ECONN|ETIMEDOUT|fetch failed|redis/i.test(String(err.code || err.message || '')));
+    res.status(upstream ? 503 : 500).json(upstream
+        ? { error: 'unavailable', message: '잠시 쓸 수 없어요. 조금 뒤 다시 해 주세요.' }
+        : { error: 'server_error', message: '서버에서 문제가 생겼어요.' });
 }
 let deps = null;
 try {
@@ -55,7 +75,7 @@ try {
             const sec = process.env.CRON_SECRET;
             if (!sec || req.get('authorization') !== `Bearer ${sec}`) return res.status(401).json({ error: 'unauthorized' });
             try { res.json(await require('./lib/purge').createPurge({ fb, redis }).run({ budgetMs: 50000 })); }
-            catch (e) { res.status(500).json({ error: 'purge_failed', message: e.message }); }
+            catch (e) { console.error('[class purge]', e.message); res.status(500).json({ error: 'purge_failed', message: '정리 작업이 실패했어요.' }); }
         });
         deps.lessonGuard = lessons.assertLessonWritable;
         mountApi(deps);
@@ -64,6 +84,7 @@ try {
 app.use('/api', (req, res) => res.status(deps ? 404 : 503).json(deps
     ? { error: 'not_found', message: '없는 주소예요.' }
     : { error: 'not_ready', message: '서버 설정이 아직 끝나지 않았어요.' }));
+app.use('/api', errorHandler);
 
 app.use(express.static('public'));
 
@@ -74,3 +95,4 @@ if (require.main === module) {
 module.exports = app;
 module.exports.serviceAccountOk = serviceAccountOk;
 module.exports.mountApi = mountApi;
+module.exports.errorHandler = errorHandler;

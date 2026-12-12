@@ -17,6 +17,7 @@ async function setup({ mode = 'shared', locks = {}, guard } = {}) {
     const now = () => t;
     const fb = createFakeFb({ now }), redis = createFakeRedis();
     fb.docs.set(`class_rooms/${RID}`, { name: '3반', owner: 'u1', seats: 30 });
+    fb.docs.set('class_teachers/u1', { name: '선생님', consentVer: require('../lib/rooms').CONSENT_VER });   // 교사 쓰기는 동의 필요(감사 F6)
     fb.docs.set(`class_lessons/${LID}`, { rid: RID, status: 'live', mode, locks, openedAt: t, closeAt: t + 3 * 3600000 });
     fb.docs.set(`class_lessons/${LID2}`, { rid: 'rother0000000', status: 'live', mode: 'shared', locks: {}, openedAt: t, closeAt: t + 3 * 3600000 });
     const lessonGuard = guard || (async (f, lid) => {
@@ -212,5 +213,15 @@ test('띄우기: 지금 세대 선만 shown 에 사본, 다시 띄우면 옛 사
         assert.deepStrictEqual(shown(), []);
         // 원본 mine 은 그대로
         assert.ok([...s.fb.docs.keys()].some(p => p.startsWith(`class_lessons/${LID}/mine/${SID3}/strokes/`)));
+    } finally { s.close(); }
+});
+
+test('동의 판 번호가 맞지 않는 교사는 판서를 쓰지 못한다(감사 F6), 학생은 영향 없음', async () => {
+    const s = await setup();
+    try {
+        s.fb.docs.set('class_teachers/u1', { name: '선생님', consentVer: -1 });
+        const r = await s.call('POST', `/lessons/${LID}/strokes`, { teacher: 'u1', body: { strokes: [pen()] } });
+        assert.strictEqual(r.status, 403); assert.strictEqual(r.body.error, 'consent_required');
+        assert.strictEqual((await s.call('POST', `/lessons/${LID}/strokes`, { student: ST3, body: { strokes: [pen()] } })).status, 201);
     } finally { s.close(); }
 });

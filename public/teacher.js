@@ -41,10 +41,12 @@ async function afterLogin() {
     if (e.status === 401) { await api.googleSignOut(); return consentStep(); }
     return failView(e);
   }
-  me = s.teacher || null;
+  // 서버 응답 { consentVer, consented, name, rooms, maxStudents }(lib/rooms.js)
+  me = s.consented ? { name: s.name || '', consentVer: s.consentVer } : null;
   rooms = s.rooms || [];
+  if (Number(s.consentVer) > CONSENT_VER) { toast('동의서가 바뀌었어요. 화면을 새로 고쳐 주세요.'); }
   const agreedHere = Number(sessionStorage.getItem('class_consent_pending') || 0) >= CONSENT_VER;
-  if (!me || !me.name || (me.consentVer || 0) < CONSENT_VER) {
+  if (!me || !me.name) {
     if (!agreedHere) { await api.googleSignOut(); return consentStep(); }   // 새 동의서는 다시 동의부터
     return nameStep();
   }
@@ -129,7 +131,9 @@ function newRoomForm(left) {
 function cardsView(room, codes, fresh) {
   topRight(h('span', { class: 'muted' }, me?.name || ''), signOutBtn());
   const cards = h('div', { class: 'cards' }, codes.map(({ no, code }) => {
-    const shown = code.slice(0, 4) + '-' + code.slice(4);
+    const raw = String(code).replace(/-/g, '');   // 서버는 'ABCD-EFGH' 로 준다
+    const shown = raw.slice(0, 4) + '-' + raw.slice(4);
+    code = raw;
     return h('div', { class: 'code-card' },
       h('div', {}, h('div', { class: 'no' }, `${room.name} ${no}번`), h('div', { class: 'code' }, shown)),
       h('div', { class: 'qr', html: qrSvg(joinUrl(code)) }),
@@ -181,9 +185,9 @@ async function startLesson(room) {
   show(h('p', { class: 'muted' }, '수업을 여는 중…'));
   try {
     let lid = room.liveLid;
-    if (!lid) { const r = await api.openLesson(room.rid); lid = r.lesson?.lid; room.liveLid = lid; }
+    if (!lid) { const r = await api.openLesson(room.rid); lid = r.lid; room.liveLid = lid; }   // 이미 진행 중이면 그 수업(409 lesson_live)
     await api.teacherEnterRoom(room.rid, lid);
-    mountLesson({ role: 'teacher', room, lid, api, onExit: () => { api.classSignOut(); roomsView(); } });
+    mountLesson({ role: 'teacher', room, lid, api, onExit: () => { room.liveLid = ''; api.classSignOut(); roomsView(); } });
   } catch (e) { toast(errText(e)); roomsView(); }
 }
 

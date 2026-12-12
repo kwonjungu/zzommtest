@@ -105,11 +105,17 @@ async function teacherHeaders() {
 const tcall = async (method, path, body) => request(method, path, { body, headers: await teacherHeaders() });
 
 // ---- 맞춤 토큰('class' 앱) ----
+// 수업 토큰에도 rid 클레임이 있어 반 자료 읽기 규칙을 함께 지난다(rules/firestore.class.rules). 그래서 'class' 앱에는
+// 진행 수업이 있으면 수업 토큰을, 없으면 반 토큰을 넣는다. 앱 하나에 사용자 하나라 둘을 동시에 들 수 없다.
 let classTimer = null;
 let classCtx = null;   // { kind:'teacher'|'student', rid, lid }
 async function classSignIn(token) {
   const f = await firebase();
-  await f.Au.signInWithCustomToken(f.cAuth, token);
+  try { await f.Au.signInWithCustomToken(f.cAuth, token); }
+  catch (e) {
+    console.warn('[class] 맞춤 토큰 로그인 실패', e?.code || e);
+    throw new ApiError(0, 'realtime_failed', '실시간 연결을 열지 못했어요. 다시 들어가기를 눌러 주세요.');
+  }
   return f;
 }
 export async function classSignOut() {
@@ -117,36 +123,51 @@ export async function classSignOut() {
   if (!fbp) return;
   try { const f = await fbp; await f.Au.signOut(f.cAuth); } catch { /* 무시 */ }
 }
+// 50분마다 새 토큰. onLesson(lid) 는 학생 쪽에서 진행 수업이 바뀌었는지 알리는 데 쓴다. 실패하면 onLesson(null, e).
 function startRefresh(onLesson) {
   clearInterval(classTimer);
   classTimer = setInterval(async () => {
     try {
       const r = await refresh();
       if (r.token) await classSignIn(r.token);
-      if (onLesson) onLesson(r.lid || '');
-    } catch (e) { if (onLesson) onLesson(null, e); }
+      onLesson?.(r.lid || '');
+    } catch (e) { onLesson?.(null, e); }
   }, REFRESH_MS);
 }
 
 // ================= 교사 API =================
-// 응답 모양 가정(줄 B 와 맞출 것): { teacher: {name, consentVer} | null, rooms: [{rid, name, seats, liveLid?}] }
+// POST /teacher/session → { consentVer, consented, name, rooms:[{rid,name,seats,createdAt,settings}], maxStudents }
 export const teacherSession = () => tcall('POST', '/teacher/session', {});
-export const teacherConsent = (ver, name) => tcall('POST', '/teacher/consent', { ver, name });
+// 동의 몸은 {ver, agree:true, name}(lib/rooms.js). 판이 낮으면 409 consent_outdated
+export const teacherConsent = (ver, name) => tcall('POST', '/teacher/consent', { ver, agree: true, name });
 export const teacherLeave = () => tcall('DELETE', '/teacher');
-// { room: {rid, name, seats}, codes: [{no, code}] } — 코드 원문은 이 응답에서 한 번만
+// { room: {rid, name, seats, settings, createdAt}, codes: [{no, code:'ABCD-EFGH'}], note } — 코드 원문은 이 응답에서 한 번만
 export const createRoom = (name, seats) => tcall('POST', '/rooms', { name, seats });
-export const reissueCode = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/reissue`, {});   // { code }
-export const reassignSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/reassign`, {}); // { code }
-export const kickSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/kick`, {});         // { blockedUntil }
+export const reissueCode = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/reissue`, {});   // { no, code, ver }
+export const reassignSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/reassign`, {}); // { no, code, ver }
+export const kickSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/kick`, {});         // { no, blockedUntil, ver }
 export const unblockSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/unblock`, {});
-// { lesson: {lid, closeAt}, token?, until? }
-export const openLesson = rid => tcall('POST', `/rooms/${enc(rid)}/lessons`, {});
+// 수업 열기 → { lid, lesson }. 이미 진행 중이면 409 lesson_live 와 그 lid — 그 수업으로 이어 간다
+export async function openLesson(rid, mode) {
+  try { return await tcall('POST', `/rooms/${enc(rid)}/lessons`, mode ? { mode } : {}); }
+  catch (e) { if (e.code === 'lesson_live' && e.extra.lid) return { lid: e.extra.lid, resumed: true }; throw e; }
+}
+// { page, locks:{draw,chat}, attention, mode:'shared'|'mine', shownSid }
 export const lessonState = (lid, patch) => tcall('POST', `/lessons/${enc(lid)}/state`, patch);
-export const closeLesson = lid => tcall('POST', `/lessons/${enc(lid)}/state`, { status: 'ended' });
+export const closeLesson = lid => tcall('POST', `/lessons/${enc(lid)}/close`, {});
+// 띄우기: 학생 sid 의 그 쪽 선을 shown 에 사본으로(교사)
+export const showStudent = (lid, sid, page) => tcall('POST', `/lessons/${enc(lid)}/show`, { sid, page });
+export const hideStudent = lid => tcall('DELETE', `/lessons/${enc(lid)}/show`);
+export const teacherPost = (path, body) => tcall('POST', path, body);
+export const teacherDelete = path => tcall('DELETE', path);
 
-// 교사의 반 맞춤 토큰으로 'class' 앱 로그인(lid 가 있으면 수업 토큰)
+async function teacherToken(rid, lid) {
+  return lid ? tcall('POST', `/lessons/${enc(lid)}/teacher-token`, {})   // { lid, token, until }
+    : tcall('POST', `/rooms/${enc(rid)}/teacher`, {});                    // { token, until }
+}
+// 교사의 맞춤 토큰으로 'class' 앱 로그인(lid 가 있으면 수업 토큰)
 export async function teacherEnterRoom(rid, lid = '') {
-  const r = await tcall('POST', `/rooms/${enc(rid)}/teacher`, lid ? { lid } : {});
+  const r = await teacherToken(rid, lid);
   const f = await classSignIn(r.token);
   classCtx = { kind: 'teacher', rid, lid };
   startRefresh();
@@ -169,23 +190,32 @@ export function clearPass() {
   try { sessionStorage.removeItem(PASS_KEY); localStorage.removeItem(PASS_KEY); } catch { /* 무시 */ }
 }
 const passHeaders = () => { const p = loadPass(); return p ? { 'X-Class-Pass': p.pass } : {}; };
+export const passValue = () => loadPass()?.pass || '';
 
-// 학생 입장. 응답 가정: { pass, rid, no, nick, personalDevices, token, until, lid? }
-// 오류: 400 bad_code, 403 blocked({blockedUntil}), 409 nick_required(처음이라 별명 필요), 429 rate_limited
+// 서버의 학생 토큰 응답을 펴서 쓰기 쉽게: { token(문자열, 수업 토큰이 있으면 그것), lid }
+function flatTokens(r) {
+  const lesson = r.lesson && r.lesson.token ? r.lesson : null;
+  return { ...r, lid: lesson ? lesson.lid : '', token: lesson ? lesson.token : (r.token?.token || ''), roomToken: r.token?.token || '' };
+}
+
+// 학생 입장. 서버 응답 { pass, rid, no, nick, roomName, personalDevices, token:{token,until}, lesson:{lid,token,until}|null }
+// 오류: 404 code_wrong, 403 blocked({until}), 409 nick_required({no}), 429 rate_limited
 export async function join(code, nick) {
-  const r = await withRetry429(() => request('POST', '/join', { body: { code, ...(nick ? { nick } : {}) } }));
-  savePass({ pass: r.pass, rid: r.rid, no: r.no, nick: r.nick || nick || '', personal: !!r.personalDevices });
+  const raw = await withRetry429(() => request('POST', '/join', { body: { code, ...(nick ? { nick } : {}) } }));
+  const r = flatTokens(raw);
+  savePass({ pass: r.pass, rid: r.rid, no: r.no, nick: r.nick || nick || '', personal: !!r.personalDevices, roomName: r.roomName || '' });
   if (r.token) await classSignIn(r.token);
-  classCtx = { kind: 'student', rid: r.rid, lid: r.lid || '' };
+  classCtx = { kind: 'student', rid: r.rid, lid: r.lid };
   startRefresh();
   return r;
 }
-// 반 토큰과(진행 중 수업이 있으면) 수업 토큰. 응답 가정: { token, until, lid? }
+// 반 토큰과(진행 중 수업이 있으면) 수업 토큰. 교사는 지금 들고 있는 반이나 수업의 토큰을 다시 받는다.
 export async function refresh() {
   if (classCtx?.kind === 'teacher') {
-    return tcall('POST', '/refresh', { rid: classCtx.rid, ...(classCtx.lid ? { lid: classCtx.lid } : {}) });
+    const r = await teacherToken(classCtx.rid, classCtx.lid);
+    return { token: r.token, lid: classCtx.lid };
   }
-  return request('POST', '/refresh', { body: {}, headers: passHeaders() });
+  return flatTokens(await request('POST', '/refresh', { body: {}, headers: passHeaders() }));
 }
 // 저장된 출입증으로 다시 들어가기(새로 고침, 무선망 끊김 뒤)
 export async function studentResume(onLesson) {
@@ -193,9 +223,25 @@ export async function studentResume(onLesson) {
   if (!p) return null;
   const r = await refresh();
   if (r.token) await classSignIn(r.token);
-  classCtx = { kind: 'student', rid: p.rid, lid: r.lid || '' };
+  classCtx = { kind: 'student', rid: p.rid, lid: r.lid };
   startRefresh(onLesson);
-  return { ...p, lid: r.lid || '' };
+  return { ...p, lid: r.lid };
+}
+// 학생이 수업에 들어갈 때: 수업 토큰으로 'class' 앱 다시 로그인
+export async function studentEnterLesson(lid, onLesson) {
+  const r = await refresh();
+  if (!r.lid || r.lid !== lid) return { lid: r.lid };
+  await classSignIn(r.token);
+  classCtx = { kind: 'student', rid: loadPass()?.rid || '', lid };
+  startRefresh(onLesson);
+  return { lid };
+}
+// 지금 'class' 앱 토큰의 클레임(학생 sid 와 no 는 서버 응답에 없고 토큰에만 있다)
+export async function classClaims() {
+  const f = await firebase();
+  const u = f.cAuth.currentUser;
+  if (!u) return {};
+  try { return (await u.getIdTokenResult()).claims || {}; } catch { return {}; }
 }
 export const studentCall = (method, path, body) => request(method, path, { body, headers: passHeaders() });
 
@@ -208,7 +254,18 @@ export async function watchDoc(path, onData, onDenied) {
   });
 }
 
-// 학생이 막혔거나 내보내진 오류인가
-export const isKicked = e => e instanceof ApiError && ['kicked', 'pass_revoked', 'pass_invalid', 'blocked'].includes(e.code);
+// 컬렉션 구독(쿼리). where: [[필드, 연산, 값]], orderBy: [필드, 'asc'|'desc']
+export async function watchQuery(path, { where = [], orderBy = null, limit = 0 } = {}, onDocs, onDenied) {
+  const f = await firebase();
+  const parts = [f.F.collection(f.db, path), ...where.map(w => f.F.where(...w))];
+  if (orderBy) parts.push(f.F.orderBy(...orderBy));
+  if (limit) parts.push(f.F.limit(limit));
+  return f.F.onSnapshot(f.F.query(...parts), s => onDocs(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => {
+    if (String(e?.code || '').includes('permission-denied')) onDenied?.(e); else onDenied?.(e, 'other');
+  });
+}
+
+// 학생이 막혔거나 내보내진 오류인가(lib/auth.js checkPass 의 오류 코드)
+export const isKicked = e => e instanceof ApiError && ['pass_revoked', 'pass_invalid', 'pass_required', 'blocked'].includes(e.code);
 
 const enc = encodeURIComponent;

@@ -19,6 +19,9 @@ async function setup() {
     fb.docs.set(`class_rooms/${RID}/access/now`, { liveLid: '', seats: { 3: { ver: 1, sid: SID3 }, 4: { ver: 2, sid: SID4 } } });
     fb.docs.set(`class_rooms/${RID2}`, { name: '6-2', owner: 'u2', seats: 30 });
     fb.docs.set(`class_rooms/${RID2}/access/now`, { liveLid: '', seats: {} });
+    const { CONSENT_VER } = require('../lib/rooms');
+    fb.docs.set('class_teachers/u1', { name: '선생님', consentVer: CONSENT_VER, consentAt: t });
+    fb.docs.set('class_teachers/u2', { name: '옆반', consentVer: CONSENT_VER, consentAt: t });
     const app = express();
     app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), now: clock.now }));
     const srv = app.listen(0);
@@ -77,7 +80,7 @@ test('상태 바꾸기: 쪽, 잠금, 주목, 방식, 띄운 학생. 잘못된 �
         const l = s.fb.docs.get(`class_lessons/${lid}`);
         assert.strictEqual(l.page, 3); assert.deepStrictEqual(l.locks, { draw: true, chat: false });
         assert.strictEqual(l.attention, true); assert.strictEqual(l.mode, 'mine'); assert.strictEqual(l.shownSid, SID3);
-        for (const body of [{ page: -1 }, { page: 1.5 }, { page: 500 }, { locks: { draw: 'yes' } }, { mode: 'x' }, { shownSid: 'bad' }, { attention: 1 }, {}]) {
+        for (const body of [{ page: 0 }, { page: -1 }, { page: 1.5 }, { page: 201 }, { locks: { draw: 'yes' } }, { mode: 'x' }, { shownSid: 'bad' }, { attention: 1 }, {}]) {
             assert.strictEqual((await s.call('POST', `/lessons/${lid}/state`, { teacher: 'u1', body })).status, 400, JSON.stringify(body));
         }
     } finally { s.close(); }
@@ -202,12 +205,41 @@ test('교사 수업 토큰: role teacher, 학생 칸 없음, 남의 반은 403',
     } finally { s.close(); }
 });
 
+test('교사는 닫힌 수업과 자동 닫기 지난 수업도 읽기 토큰을 받는다(돌아보기)', async () => {
+    const s = await setup();
+    try {
+        const lid = (await s.call('POST', `/rooms/${RID}/lessons`, { teacher: 'u1' })).body.lid;
+        await s.call('POST', `/lessons/${lid}/close`, { teacher: 'u1' });
+        const r = await s.call('POST', `/lessons/${lid}/teacher-token`, { teacher: 'u1' });
+        assert.strictEqual(r.status, 200); assert.strictEqual(r.body.review, true);
+        assert.ok(s.fb.calls.tokens.at(-1).claims.until > s.clock.now(), '닫힌 수업이라도 until 은 지금 뒤');
+        const lid2 = (await s.call('POST', `/rooms/${RID}/lessons`, { teacher: 'u1' })).body.lid;
+        s.clock.add(AUTO_CLOSE_MS + 1);
+        const r2 = await s.call('POST', `/lessons/${lid2}/teacher-token`, { teacher: 'u1' });
+        assert.strictEqual(r2.status, 200); assert.strictEqual(r2.body.status, 'ended');
+        assert.strictEqual((await s.fb.get(`class_lessons/${lid2}`)).status, 'ended', '자동 닫기가 지난 수업은 닫아 둔다');
+        assert.strictEqual((await s.fb.get(`class_rooms/${RID}/access/now`)).liveLid, '');
+    } finally { s.close(); }
+});
+
+test('동의 판 번호가 맞지 않으면 교사 쓰기(열기, 상태, 닫기, 토큰)는 403 consent_required(감사 F6)', async () => {
+    const s = await setup();
+    try {
+        const lid = (await s.call('POST', `/rooms/${RID}/lessons`, { teacher: 'u1' })).body.lid;
+        await s.fb.update('class_teachers/u1', { consentVer: -1 });
+        for (const [m, p] of [['POST', `/rooms/${RID}/lessons`], ['POST', `/lessons/${lid}/state`], ['POST', `/lessons/${lid}/close`], ['POST', `/lessons/${lid}/teacher-token`]]) {
+            const r = await s.call(m, p, { teacher: 'u1', body: { page: 2 } });
+            assert.strictEqual(r.status, 403, p); assert.strictEqual(r.body.error, 'consent_required', p);
+        }
+    } finally { s.close(); }
+});
+
 test('속도 제한: 상태 바꾸기 초당 10번 넘으면 429 와 Retry-After', async () => {
     const s = await setup();
     try {
         const lid = (await s.call('POST', `/rooms/${RID}/lessons`, { teacher: 'u1' })).body.lid;
         let last;
-        for (let i = 0; i < 11; i++) last = await s.call('POST', `/lessons/${lid}/state`, { teacher: 'u1', body: { page: i } });
+        for (let i = 0; i < 11; i++) last = await s.call('POST', `/lessons/${lid}/state`, { teacher: 'u1', body: { page: i + 1 } });
         assert.strictEqual(last.status, 429); assert.strictEqual(last.headers.get('retry-after'), '1');
     } finally { s.close(); }
 });

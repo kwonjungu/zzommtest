@@ -14,9 +14,12 @@ const RID = 'rsimsimsimsim', LID = 'lsimsimsimsim';
 (async () => {
     const clock = { t: Date.UTC(2026, 11, 14, 0, 50) };
     const fb = createFakeFb(), redis = createFakeRedis();
-    await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', closeAt: clock.t + 3 * 3600000 });
+    await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', page: 1, closeAt: clock.t + 3 * 3600000 });
+    const seats = {}; for (let no = 1; no <= N; no++) seats[no] = { ver: 1, sid: 's' + String(no).padStart(12, '0') };
+    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats });   // 실제 수업 확인(assertLessonWritable)이 보는 권한 문서
+    const { assertLessonWritable } = require('../lib/lessons');
     const app = express();
-    app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), now: () => clock.t }));
+    app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), lessonGuard: assertLessonWritable, now: () => clock.t }));
     const srv = app.listen(0);
     const base = `http://127.0.0.1:${srv.address().port}/api/lessons/${LID}`;
     const fbBefore = fb.calls.n, rdBefore = redis.calls.n;
@@ -30,11 +33,11 @@ const RID = 'rsimsimsimsim', LID = 'lsimsimsimsim';
     const events = [];
     for (let no = 1; no <= N; no++) {
         const off = Math.floor(Math.random() * 30000);
-        for (let t = off; t < MIN * 60000; t += 60000) events.push({ t, no, path: '/heartbeat', body: { page: 0 } });
+        for (let t = off; t < MIN * 60000; t += 60000) events.push({ t, no, path: '/heartbeat', body: { page: 1 } });
         for (let k = 0; k < AWAY; k++) {
             const at = Math.floor(Math.random() * (MIN * 60000 - 120000));
-            events.push({ t: at + 5000, no, path: '/heartbeat', body: { page: 0, hidden: true } });
-            events.push({ t: at + 65000, no, path: '/heartbeat', body: { page: 0, hidden: false } });
+            events.push({ t: at + 5000, no, path: '/heartbeat', body: { page: 1, hidden: true } });
+            events.push({ t: at + 65000, no, path: '/heartbeat', body: { page: 1, hidden: false } });
         }
         for (let k = 0; k < HANDS; k++) {
             const at = Math.floor(Math.random() * (MIN * 60000 - 60000));

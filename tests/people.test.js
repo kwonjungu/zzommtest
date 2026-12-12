@@ -14,6 +14,8 @@ async function setup({ clock = { t: 1_800_000_000_000 }, lesson = {} } = {}) {
     const now = () => clock.t;
     await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', closeAt: clock.t + 3 * 3600000, ...lesson });
     await fb.set(`class_lessons/${OTHER_LID}`, { rid: 'rotherroomxxx', status: 'live', closeAt: clock.t + 3600000 });
+    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: {} });
+    await fb.set(`class_rooms/rotherroomxxx/access/now`, { liveLid: OTHER_LID, seats: {} });
     const app = express();
     app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), now }));
     const srv = app.listen(0);
@@ -85,6 +87,7 @@ test('출입증 없으면 401, 잘못된 수업 id 는 404', async () => {
 test('sendBeacon 처럼 본문 pass 를 X-Class-Pass 헤더로 옮긴다', async () => {
     const fb = createFakeFb(), redis = createFakeRedis();
     await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', closeAt: Date.now() + 3600000 });
+    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: {} });
     let seen = null;
     const auth = { student: () => (req, res, next) => { seen = req.get('X-Class-Pass'); req.student = { rid: RID, no: 5, sid: 'sstudent0005x', ver: 1 }; next(); } };
     const app = express(); app.use('/api', createRouter({ fb, redis, auth }));
@@ -105,9 +108,29 @@ test('손들기와 내리기는 hands/{sid}', async () => {
     } finally { t.srv.close(); }
 });
 
-test('주입한 lessonGuard 를 쓴다', async () => {
+test('실제 lessons.assertLessonWritable 을 주입해도 heartbeat 와 손들기가 돈다(감사 F1)', async () => {
+    const { assertLessonWritable } = require('../lib/lessons');
+    const fb = createFakeFb(), redis = createFakeRedis();
+    await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', closeAt: Date.now() + 3600000 });
+    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: {} });
+    const app = express(); app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), lessonGuard: assertLessonWritable }));
+    const srv = app.listen(0);
+    const post = (path, body, rid = RID) => fetch(`http://127.0.0.1:${srv.address().port}/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Test-Student': `${rid}:2:sstudent0002x:1` }, body: JSON.stringify(body) });
+    try {
+        assert.strictEqual((await post(`/lessons/${LID}/heartbeat`, { page: 0 })).status, 200);
+        assert.strictEqual((await post(`/lessons/${LID}/hand`, { up: true })).status, 200);
+        assert.ok(await fb.get(`class_lessons/${LID}/people/2`));
+        // 다른 반 학생은 실제 문지기에서도 막힌다(rid 가 넘어가는지)
+        assert.strictEqual((await post(`/lessons/${LID}/heartbeat`, {}, 'rotherroomxxx')).status, 403);
+        // 손으로 닫아 liveLid 가 비면 바로 막힌다
+        await fb.update(`class_rooms/${RID}/access/now`, { liveLid: '' });
+        assert.strictEqual((await post(`/lessons/${LID}/heartbeat`, {})).status, 409);
+    } finally { srv.close(); }
+});
+
+test('주입한 lessonGuard 를 (fb, lid, rid, now) 모양으로 부른다', async () => {
     const fb = createFakeFb(), redis = createFakeRedis(); let called = 0;
-    const lessonGuard = async () => { called++; return { status: 'live' }; };
+    const lessonGuard = async (gfb, lid, rid, t) => { called++; assert.strictEqual(gfb, fb); assert.strictEqual(lid, LID); assert.strictEqual(rid, RID); assert.strictEqual(typeof t, 'number'); return { status: 'live' }; };
     const app = express(); app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), lessonGuard }));
     const srv = app.listen(0);
     try {

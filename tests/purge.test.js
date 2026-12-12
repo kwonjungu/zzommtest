@@ -27,6 +27,8 @@ function setup({ t = T0 } = {}) {
     for (const sub of ['people', 'strokes', 'shown', 'chat', 'polls', 'hands', 'quiz']) for (let n = 0; n < 3; n++) set(`class_lessons/${LID}/${sub}/d${sub}${n}xx`, { n });
     for (const sid of [S1, S2, S_OLD]) for (let n = 0; n < 5; n++) set(`class_lessons/${LID}/mine/${sid}/strokes/k${n}aaaaaa`, { n });
     set(`class_lessons/${LID}/mine/${S1}`, { no: 1 });   // 부모 문서가 있는 sid 와 없는 sid 를 섞음
+    // 각자 쪽 지우기 세대 문서(감사 F7): 부모가 지워지면 다시 찾을 수 없으므로 mine 단계에서 함께 지워야 한다
+    for (const sid of [S1, S_OLD]) set(`class_lessons/${LID}/mine/${sid}/pages/p1`, { epoch: 2, at: t - 41 * DAY });
     // 최근 수업(남아야 함)
     set(`class_lessons/${LID_NEW}`, { rid: RID, status: 'ended', closeAt: t - 2 * DAY });
     set(`class_lessons/${LID_NEW}/strokes/x1aaaaaaa`, { n: 1 });

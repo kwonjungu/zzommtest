@@ -68,3 +68,18 @@ test('모르는 kid 면 인증서를 한 번 더 받고, 그래도 없으면 거
     await assert.rejects(v.verify(sign(good(), { kid: 'nope' })), e => e.code === 'id_token_kid');
     assert.strictEqual(fetches(), 2);
 });
+
+test('감사 F12: 모르는 kid 를 잇달아 보내도 인증서 다시 받기는 60초에 한 번', async () => {
+    let t = T0;
+    let fetches = 0;
+    const v = createGoogleVerifier({
+        projectId: PROJECT, now: () => t,
+        fetchImpl: async () => { fetches++; return { ok: true, headers: { get: () => 'public, max-age=600' }, json: async () => ({ k1: pubPem }) }; }
+    });
+    await v.verify(sign(good()));
+    for (let i = 0; i < 20; i++) await assert.rejects(v.verify(sign(good(), { kid: 'fake' + i })), e => e.code === 'id_token_kid');
+    assert.strictEqual(fetches, 2, '처음 1번 + 모르는 kid 1번');
+    t += 61000;
+    await assert.rejects(v.verify(sign(good({ exp: t / 1000 + 3000 }), { kid: 'fake' })), e => e.code === 'id_token_kid');
+    assert.strictEqual(fetches, 3, '60초 뒤에는 다시 한 번');
+});

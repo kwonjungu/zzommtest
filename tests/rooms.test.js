@@ -18,6 +18,7 @@ function setup() {
     const google = { verify: async tok => { if (!tok.startsWith('u')) throw Object.assign(new Error('x'), { status: 401, code: 'id_token_invalid' }); return { uid: tok, name: '' }; } };
     const auth = createAuth({ fb, redis, google, now });
     const app = express();
+    app.set('trust proxy', true);   // server.js 와 같게: req.ip 는 X-Forwarded-For 에서
     app.use('/api', createRouter({ fb, redis, auth, now, env: { CLASS_CODE_SECRET: 'test-secret' } }));
     const srv = app.listen(0);
     const base = `http://127.0.0.1:${srv.address().port}/api`;
@@ -253,11 +254,19 @@ test('구글 로그인 없거나 틀리면 401, 탈퇴하면 반과 코드 색�
         await consent(s);
         const room = await makeRoom(s, 'u1', 3);
         const rid = room.room.rid;
+        const j = await s.call('POST', '/join', { body: { code: room.codes[1].code, nick: 'b' } });
         const r = await s.call('DELETE', '/teacher', { teacher: 'u1' });
         assert.strictEqual(r.body.rooms, 1);
-        assert.ok(![...s.fb.docs.keys()].some(k => k.includes(rid) || k.startsWith('class_teachers/u1')));
+        // 감사 F5: 반은 주인을 비우고 정리 대기열에, 동의 기록과 Firebase 인증 기록은 바로 지움
+        const R = s.fb.docs.get(`class_rooms/${rid}`);
+        assert.strictEqual(R.owner, ''); assert.strictEqual(R.status, 'deleting');
+        assert.ok(Object.keys(await s.redis.hgetall('class:purge')).includes(rid));
+        assert.ok(!s.fb.docs.has('class_teachers/u1'));
+        assert.deepStrictEqual(s.fb.calls.authDeleted, ['u1']);
         assert.strictEqual(s.redis.keysLike(/^class:code:/).length, 0);
         assert.strictEqual((await s.call('POST', '/join', { body: { code: room.codes[0].code, nick: 'a' } })).body.error, 'code_wrong');
+        // 이미 들어와 있던 학생 출입증도 바로 끊긴다(ver 올림)
+        assert.strictEqual((await s.call('POST', '/refresh', { pass: j.body.pass })).body.error, 'pass_revoked');
     } finally { s.close(); }
 });
 
@@ -278,5 +287,99 @@ test('auth.student 미들웨어: 권한 문서 ver 가 다르면 거절', async 
         assert.ok(s.redis.keysLike(/^class:pt:/).length >= 1);
         assert.ok(!s.redis.keysLike(/./).some(k => !k.startsWith('class:')), '모든 Redis 키는 class: 접두사');
         void K;
+    } finally { s.close(); }
+});
+
+
+// ---- 감사 1차 고친 것 ----
+test('감사 F2: 코드 새로 뽑기를 겹쳐 눌러도 살아 있는 코드는 하나뿐', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const room = await makeRoom(s, 'u1', 2);
+        const rid = room.room.rid;
+        const rs = await Promise.all([1, 2, 3].map(() => s.call('POST', `/rooms/${rid}/seats/1/reissue`, { teacher: 'u1' })));
+        assert.ok(rs.some(r => r.status === 200));
+        assert.ok(rs.every(r => r.status === 200 || r.body.error === 'seat_busy'));
+        const seat1 = (await Promise.all(s.redis.keysLike(/^class:code:/).map(k => s.redis.get(k)))).filter(v => v.no === 1);
+        assert.strictEqual(seat1.length, 1, '1번 코드 색인은 하나');
+        assert.strictEqual((await s.call('POST', '/join', { body: { code: room.codes[0].code, nick: 'a' } })).body.error, 'code_wrong');
+    } finally { s.close(); }
+});
+
+test('감사 F3, F4: 출입증을 만드는 틈에 퇴장이나 번호 넘기기가 끼면 출입증을 무른다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const room = await makeRoom(s, 'u1', 2);
+        const rid = room.room.rid;
+        // 퇴장이 끼는 경우: 출입증을 쓰는 순간 막힘을 건다
+        const orig = s.redis.set.bind(s.redis);
+        let hook = null;
+        s.redis.set = async (k, v, o) => { const r = await orig(k, v, o); if (hook && k.startsWith('class:pt:')) { const h = hook; hook = null; await h(); } return r; };
+        hook = () => s.call('POST', `/rooms/${rid}/seats/1/kick`, { teacher: 'u1' });
+        let r = await s.call('POST', '/join', { body: { code: room.codes[0].code, nick: 'a' } });
+        assert.strictEqual(r.status, 403); assert.strictEqual(r.body.error, 'blocked');
+        assert.strictEqual(s.redis.keysLike(/^class:pt:/).length, 0, '물린 출입증은 남지 않음');
+        // 번호 넘기기가 끼는 경우
+        hook = () => s.call('POST', `/rooms/${rid}/seats/2/reassign`, { teacher: 'u1' });
+        r = await s.call('POST', '/join', { body: { code: room.codes[1].code, nick: 'b' } });
+        assert.strictEqual(r.body.error, 'code_changed');
+        assert.strictEqual(s.redis.keysLike(/^class:pt:/).length, 0);
+    } finally { s.close(); }
+});
+
+test('감사 F6: 동의 판 번호가 다르면 반 운영(ownRoom)이 막힌다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const room = await makeRoom(s);
+        const t = s.fb.docs.get('class_teachers/u1'); t.consentVer = 0; s.fb.docs.set('class_teachers/u1', t);
+        const r = await s.call('POST', `/rooms/${room.room.rid}/teacher`, { teacher: 'u1' });
+        assert.strictEqual(r.status, 403); assert.strictEqual(r.body.error, 'consent_required');
+    } finally { s.close(); }
+});
+
+test('감사 F9: 틀린 코드를 한꺼번에 보내도 IP 분당 30번을 넘지 못하고, 기기 머리가 없어도 센다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        await makeRoom(s);
+        const rs = await Promise.all(Array.from({ length: 40 }, () => s.call('POST', '/join', { body: { code: 'ZZZZ-ZZZZ' }, ip: '6.6.6.6' })));
+        assert.strictEqual(rs.filter(r => r.body.error === 'code_wrong').length, 30);
+        assert.strictEqual(rs.filter(r => r.status === 429).length, 10);
+    } finally { s.close(); }
+});
+
+test('감사 F10: /refresh 는 번호마다 분당 10번, 맞춤 토큰 uid 는 같은 학생이면 늘 같다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const room = await makeRoom(s);
+        const j = await s.call('POST', '/join', { body: { code: room.codes[0].code, nick: 'a' } });
+        for (let i = 0; i < 10; i++) assert.strictEqual((await s.call('POST', '/refresh', { pass: j.body.pass })).status, 200);
+        assert.strictEqual((await s.call('POST', '/refresh', { pass: j.body.pass })).status, 429);
+        const uids = new Set(s.fb.calls.tokens.filter(t => t.claims.role === 'student').map(t => t.uid));
+        assert.strictEqual(uids.size, 1);
+        assert.ok([...uids][0].startsWith('cl_') && [...uids][0].length === 23);
+    } finally { s.close(); }
+});
+
+test('감사 F11: 우리 오류가 아닌 것은 원문을 숨기고, GET /rooms 에는 진행 수업 id 가 붙는다', async () => {
+    const { sendErr } = require('../lib/auth');
+    let out;
+    const res = { status(c) { out = { c }; return this; }, json(b) { out.b = b; } };
+    sendErr(res, Object.assign(new Error('Google API POST 409 secret/path'), { status: 409, code: 'aborted' }));
+    assert.strictEqual(out.c, 409); assert.strictEqual(out.b.error, 'conflict'); assert.ok(!/Google/.test(out.b.message));
+    const s = setup();
+    try {
+        await consent(s);
+        const room = await makeRoom(s);
+        let r = await s.call('GET', '/rooms', { teacher: 'u1' });
+        assert.strictEqual(r.body.rooms[0].liveLid, '');
+        const p = `class_rooms/${room.room.rid}/access/now`;
+        const acc = s.fb.docs.get(p); acc.liveLid = 'labcdefghijkl'; s.fb.docs.set(p, acc);
+        r = await s.call('GET', '/rooms', { teacher: 'u1' });
+        assert.strictEqual(r.body.rooms[0].liveLid, 'labcdefghijkl');
     } finally { s.close(); }
 });
