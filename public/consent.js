@@ -14,19 +14,30 @@ export const CONSENT_ROWS = [
 
 // onAgree() 는 동의 체크 뒤 로그인 단추를 누를 때 불린다. 동의하지 않으면 단추가 눌리지 않는다.
 export function consentView({ onAgree, busy = false }) {
-  const box = h('input', { type: 'checkbox', id: 'consent-ok' });
-  const go = h('button', { class: 'btn-primary', disabled: true, type: 'button' }, busy ? '로그인하는 중…' : 'Google 계정으로 로그인');
-  const note = h('p', { class: 'muted small' }, '동의해야 로그인 단추를 누를 수 있어요.');
-  box.addEventListener('change', () => {
-    go.disabled = !box.checked || busy;
-    note.textContent = box.checked ? '' : '동의해야 로그인 단추를 누를 수 있어요.';
+  // 단추를 disabled 로 막으면 키보드로 닿지 않아 왜 못 누르는지 들을 수 없다. 그래서 aria-disabled 로 두고, 누르면 까닭을 알린다.
+  const box = h('input', { type: 'checkbox', id: 'consent-ok', 'aria-describedby': 'consent-note' });
+  const go = h('button', { class: 'btn-primary', type: 'button', 'aria-disabled': 'true', 'aria-describedby': 'consent-note' },
+    busy ? '로그인하는 중…' : 'Google 계정으로 로그인');
+  const note = h('p', { class: 'muted small', id: 'consent-note', 'aria-live': 'polite' }, '먼저 위 칸에 동의 표시를 해 주세요. 그래야 로그인할 수 있어요.');
+  const sync = () => {
+    const ok = box.checked && !busy;
+    go.setAttribute('aria-disabled', ok ? 'false' : 'true');
+    go.classList.toggle('is-disabled', !ok);
+    note.textContent = busy ? '구글 로그인 창이 열려요. 잠시 기다려 주세요.' : box.checked ? '이제 로그인 단추를 누르면 돼요.' : '먼저 위 칸에 동의 표시를 해 주세요. 그래야 로그인할 수 있어요.';
+  };
+  box.addEventListener('change', sync);
+  go.addEventListener('click', () => {
+    if (busy) return;
+    if (!box.checked) { note.textContent = '동의 표시를 해야 로그인할 수 있어요. 위 칸을 먼저 눌러 주세요.'; box.focus(); return; }
+    onAgree();
   });
-  go.addEventListener('click', () => { if (box.checked) onAgree(); });
+  sync();
 
   const table = h('table', { class: 'plain' },
+    h('caption', { class: 'sr-only' }, '개인정보 수집과 이용 안내'),
     h('tbody', {}, CONSENT_ROWS.map(([k, v]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, v)))));
 
-  return h('section', { class: 'section stack', style: 'max-width:720px' },
+  return h('section', { class: 'section stack measure' },
     h('h1', {}, '선생님, 반을 만들기 전에'),
     h('p', {}, '쭘 수업은 구글 계정으로 선생님을 확인합니다. 아래 개인정보 수집과 이용에 동의해 주세요(개인정보 보호법 제15조).'),
     table,

@@ -163,7 +163,11 @@ test('seatStates: 접속, 끊김, 나감, 안 들어옴과 살필 표시', async
     const html = S.seatsHtml(states);
     assert.ok(!html.includes('<b>')); assert.ok(html.includes('&lt;b&gt;'));
     assert.ok(html.includes('seat--stale') && html.includes('seat--left') && html.includes('seat-dot'));
-    assert.ok(!/box-shadow:\s*[^n]/.test(S.SEATS_CSS)); assert.ok(S.SEATS_CSS.includes('#E5484D'));
+    // 좌석표 모양은 style.css 가 맡는다(T1-B): 붉은 점은 --alert(#E5484D) 하나, 그림자 없음
+    assert.strictEqual(S.SEATS_CSS, '');
+    const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'style.css'), 'utf8');
+    assert.ok(/--alert:\s*#E5484D/i.test(css)); assert.ok(/\.seat-dot\s*\{[^}]*var\(--alert\)/.test(css));
+    assert.ok(!/box-shadow:\s*(?!none)[^;]+;/.test(css));
 });
 
 test('startHeartbeat: 60초 주기, 5초 묶음, 분당 6번 안, 나가기는 beacon', async () => {
@@ -200,4 +204,73 @@ test('startHeartbeat: 60초 주기, 5초 묶음, 분당 6번 안, 나가기는 b
     listeners.pagehide();
     assert.deepStrictEqual(beacons, ['/hb']);
     hb.stop();
+});
+
+// ---- C-T02-3: 좌석 상태와 대비 회귀(T02 검토: style.css 262행 opacity .55 가 T1-C 의 대비 개선을 덮었다) ----
+// style.css 는 B 줄 몫이다. 이 시험은 기준만 정한다: 끊김은 투명도 없이 모양(굵은 점선)과 옅은 바탕으로,
+// 상태 글(끊김, 나감)과 나감과 안 들어옴 칸 글자는 바탕과 대비 4.5:1 이상(WCAG AA, 작은 글자).
+const cssPath = require('node:path').join(__dirname, '..', 'public', 'style.css');
+function readCss() { return require('node:fs').readFileSync(cssPath, 'utf8'); }
+function tokens(css) {
+    const t = {}; for (const m of css.matchAll(/--([a-z0-9-]+):\s*([^;]+);/gi)) if (!(m[1] in t)) t[m[1]] = m[2].trim(); return t;
+}
+function rule(css, sel) {
+    // 셀렉터 목록에 sel 이 들어 있는 모든 규칙 본문을 합친다(@media 안 규칙 제외: 기본 화면 기준)
+    const top = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+    const out = [];
+    for (const m of top.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const sels = m[1].split(',').map(s => s.trim());
+        if (sels.includes(sel)) out.push(m[2]);
+    }
+    return out.join(';');
+}
+function prop(body, name) { const m = [...body.matchAll(new RegExp('(?:^|;|\\s)' + name + '\\s*:\\s*([^;]+)', 'g'))]; return m.length ? m[m.length - 1][1].trim() : null; }
+function color(v, t, depth = 0) {
+    if (!v || depth > 5) return null;
+    const vm = /^var\(--([a-z0-9-]+)\)/i.exec(v); if (vm) return color(t[vm[1]], t, depth + 1);
+    const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim()); if (!h) return null;
+    let s = h[1]; if (s.length === 3) s = s.split('').map(c => c + c).join('');
+    return [0, 2, 4].map(i => parseInt(s.slice(i, i + 2), 16));
+}
+function lum([r, g, b]) { const f = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); }
+function contrast(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+function seatBg(css, t, sel) { return color(prop(rule(css, sel), 'background') || prop(rule(css, sel), 'background-color') || prop(rule(css, '.seat'), 'background') || prop(rule(css, '.seat'), 'background-color') || '#ffffff', t) || [255, 255, 255]; }
+
+test('좌석 끊김: 투명도로 흐리게 하지 않고 굵은 점선으로(T1-C 대비 개선 보존)', () => {
+    const css = readCss(); const b = rule(css, '.seat--stale');
+    assert.ok(b, '.seat--stale 규칙이 있어야 한다');
+    const op = prop(b, 'opacity');
+    assert.ok(op === null || Number(op) >= 1, `끊김 칸에 opacity ${op} — 글자 대비가 떨어진다. 모양(점선)과 옅은 바탕으로 나타낸다`);
+    assert.ok(/dashed/.test(b), '끊김은 점선 테두리로 모양 구분');
+});
+
+test('좌석 상태 글과 나감, 안 들어옴 칸 글자는 바탕과 대비 4.5:1 이상', () => {
+    const css = readCss(); const t = tokens(css);
+    const cases = [
+        ['.seat-state', '.seat'],            // 끊김, 나감 글(작은 글씨)
+        ['.seat--left', '.seat--left'],      // 나감 칸 글자
+        ['.seat--never', '.seat--never']     // 안 들어옴 칸 글자
+    ];
+    for (const [fgSel, bgSel] of cases) {
+        const fg = color(prop(rule(css, fgSel), 'color'), t);
+        assert.ok(fg, `${fgSel} 글자색을 읽을 수 없다`);
+        const bg = fgSel === '.seat-state' ? [255, 255, 255] : seatBg(css, t, bgSel);
+        const c = contrast(fg, bg);
+        // 끊김 칸 안의 상태 글은 끊김 바탕 위에도 놓인다
+        const staleBg = fgSel === '.seat-state' ? seatBg(css, t, '.seat--stale') : null;
+        const c2 = staleBg ? contrast(fg, staleBg) : Infinity;
+        assert.ok(c >= 4.5 && c2 >= 4.5, `${fgSel} 대비 ${c.toFixed(2)}${staleBg ? `, 끊김 바탕 위 ${c2.toFixed(2)}` : ''} — 4.5 이상이어야 한다`);
+    }
+});
+
+test('좌석 html: 끊김과 나감은 글로도 나타나고(색 없이 상태 구분), 칸마다 읽을 이름이 있다', async () => {
+    const S = await import('../public/seats.js');
+    const now = 1_000_000;
+    const states = S.seatStates({ now, seats: 3, nicks: { 1: '가', 2: '나', 3: '다' }, teacherPage: 1,
+        people: { 1: { seenAt: now - 91000, page: 1 }, 2: { seenAt: 0, left: true } }, hands: [] });
+    const html = S.seatsHtml(states);
+    assert.ok(/seat--stale[\s\S]*?<span class="seat-state"[^>]*>끊김<\/span>/.test(html), '끊김 칸에 "끊김" 글');
+    assert.ok(/seat--left[\s\S]*?<span class="seat-state"[^>]*>나감<\/span>/.test(html), '나감 칸에 "나감" 글');
+    const labels = [...html.matchAll(/aria-label="([^"]+)"/g)].map(m => m[1]);
+    assert.ok(labels.some(l => l.includes('잠시 끊김')) && labels.some(l => l.includes('나감')) && labels.some(l => l.includes('안 들어옴')), '화면 읽기용 상태 이름');
 });

@@ -1,0 +1,779 @@
+{
+ "1366x768": {
+  "home": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "BUTTON",
+     "text": "코드로 들어가기",
+     "w": 472,
+     "h": 56,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 644,
+     "bottom": 402
+    },
+    {
+     "tag": "BUTTON",
+     "text": "선생님으로 시작",
+     "w": 472,
+     "h": 47,
+     "fs": "17px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 1194,
+     "bottom": 393
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "쭘 수업",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님과 학생이 함께 그리고 이야기하는 실시간",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(122, 122, 122)"
+    },
+    {
+     "t": "학생이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 코드 카드를 준비하세요.",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "구글 계정으로 로그인해 반을 만들고 수업을 엽",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 1366,
+   "cw": 1366,
+   "sh": 768
+  },
+  "home_focus": {
+   "tag": "A",
+   "text": "쭘 수업",
+   "outline": "auto 1px rgb(16, 16, 16)",
+   "boxShadow": "none"
+  },
+  "teacher": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "BUTTON",
+     "text": "코드로 들어가기",
+     "w": 472,
+     "h": 56,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 644,
+     "bottom": 402
+    },
+    {
+     "tag": "BUTTON",
+     "text": "선생님으로 시작",
+     "w": 472,
+     "h": 47,
+     "fs": "17px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 1194,
+     "bottom": 393
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "쭘 수업",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님과 학생이 함께 그리고 이야기하는 실시간",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(122, 122, 122)"
+    },
+    {
+     "t": "학생이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 코드 카드를 준비하세요.",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "구글 계정으로 로그인해 반을 만들고 수업을 엽",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 1366,
+   "cw": 1366,
+   "sh": 768
+  },
+  "student": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "INPUT",
+     "text": "ABCD-EFGH",
+     "w": 420,
+     "h": 51,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(255, 255, 255)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 893,
+     "bottom": 290
+    },
+    {
+     "tag": "BUTTON",
+     "text": "들어가기",
+     "w": 125,
+     "h": 57,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 746,
+     "bottom": 363
+    },
+    {
+     "tag": "BUTTON",
+     "text": "처음으로",
+     "w": 77,
+     "h": 29,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 722,
+     "bottom": 436
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "내 코드를 넣어요",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 카드의 코드 8자리를 넣거나",
+     "fs": "20px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 1366,
+   "cw": 1366,
+   "sh": 768
+  },
+  "student_badchar": [
+   "'0' 는 코드에 없는 글자예요. 카드를 다시 봐 주세요(숫자 0, 1 과 영어 O, I, L 은 쓰지 않아요)."
+  ],
+  "console": []
+ },
+ "1024x768": {
+  "home": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "BUTTON",
+     "text": "코드로 들어가기",
+     "w": 424,
+     "h": 56,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 473,
+     "bottom": 402
+    },
+    {
+     "tag": "BUTTON",
+     "text": "선생님으로 시작",
+     "w": 424,
+     "h": 47,
+     "fs": "17px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 975,
+     "bottom": 393
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "쭘 수업",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님과 학생이 함께 그리고 이야기하는 실시간",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(122, 122, 122)"
+    },
+    {
+     "t": "학생이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 코드 카드를 준비하세요.",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "구글 계정으로 로그인해 반을 만들고 수업을 엽",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 1024,
+   "cw": 1024,
+   "sh": 768
+  },
+  "home_focus": {
+   "tag": "A",
+   "text": "쭘 수업",
+   "outline": "auto 1px rgb(16, 16, 16)",
+   "boxShadow": "none"
+  },
+  "teacher": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "BUTTON",
+     "text": "코드로 들어가기",
+     "w": 424,
+     "h": 56,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 473,
+     "bottom": 402
+    },
+    {
+     "tag": "BUTTON",
+     "text": "선생님으로 시작",
+     "w": 424,
+     "h": 47,
+     "fs": "17px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 975,
+     "bottom": 393
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "쭘 수업",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님과 학생이 함께 그리고 이야기하는 실시간",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(122, 122, 122)"
+    },
+    {
+     "t": "학생이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 코드 카드를 준비하세요.",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "구글 계정으로 로그인해 반을 만들고 수업을 엽",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 1024,
+   "cw": 1024,
+   "sh": 768
+  },
+  "student": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "INPUT",
+     "text": "ABCD-EFGH",
+     "w": 420,
+     "h": 51,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(255, 255, 255)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 722,
+     "bottom": 290
+    },
+    {
+     "tag": "BUTTON",
+     "text": "들어가기",
+     "w": 125,
+     "h": 57,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 575,
+     "bottom": 363
+    },
+    {
+     "tag": "BUTTON",
+     "text": "처음으로",
+     "w": 77,
+     "h": 29,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 551,
+     "bottom": 436
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "내 코드를 넣어요",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 카드의 코드 8자리를 넣거나",
+     "fs": "20px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 1024,
+   "cw": 1024,
+   "sh": 768
+  },
+  "student_badchar": [
+   "'0' 는 코드에 없는 글자예요. 카드를 다시 봐 주세요(숫자 0, 1 과 영어 O, I, L 은 쓰지 않아요)."
+  ],
+  "console": []
+ },
+ "768x1024": {
+  "home": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "BUTTON",
+     "text": "코드로 들어가기",
+     "w": 296,
+     "h": 56,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 345,
+     "bottom": 402
+    },
+    {
+     "tag": "BUTTON",
+     "text": "선생님으로 시작",
+     "w": 296,
+     "h": 47,
+     "fs": "17px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 719,
+     "bottom": 418
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "쭘 수업",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님과 학생이 함께 그리고 이야기하는 실시간",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(122, 122, 122)"
+    },
+    {
+     "t": "학생이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 코드 카드를 준비하세요.",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "구글 계정으로 로그인해 반을 만들고 수업을 엽",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 768,
+   "cw": 768,
+   "sh": 1024
+  },
+  "home_focus": {
+   "tag": "A",
+   "text": "쭘 수업",
+   "outline": "auto 1px rgb(16, 16, 16)",
+   "boxShadow": "none"
+  },
+  "teacher": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "BUTTON",
+     "text": "코드로 들어가기",
+     "w": 296,
+     "h": 56,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 345,
+     "bottom": 402
+    },
+    {
+     "tag": "BUTTON",
+     "text": "선생님으로 시작",
+     "w": 296,
+     "h": 47,
+     "fs": "17px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 719,
+     "bottom": 418
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "쭘 수업",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님과 학생이 함께 그리고 이야기하는 실시간",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(122, 122, 122)"
+    },
+    {
+     "t": "학생이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 코드 카드를 준비하세요.",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이에요",
+     "fs": "24px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "구글 계정으로 로그인해 반을 만들고 수업을 엽",
+     "fs": "17px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 768,
+   "cw": 768,
+   "sh": 1024
+  },
+  "student": {
+   "ctrls": [
+    {
+     "tag": "A",
+     "text": "쭘 수업",
+     "w": 54,
+     "h": 28,
+     "fs": "19px",
+     "fw": "600",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 74,
+     "bottom": 39
+    },
+    {
+     "tag": "INPUT",
+     "text": "ABCD-EFGH",
+     "w": 420,
+     "h": 51,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(255, 255, 255)",
+     "color": "rgb(29, 29, 31)",
+     "shadow": "none",
+     "right": 594,
+     "bottom": 290
+    },
+    {
+     "tag": "BUTTON",
+     "text": "들어가기",
+     "w": 125,
+     "h": 57,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgb(0, 102, 204)",
+     "color": "rgb(255, 255, 255)",
+     "shadow": "none",
+     "right": 447,
+     "bottom": 363
+    },
+    {
+     "tag": "BUTTON",
+     "text": "처음으로",
+     "w": 77,
+     "h": 29,
+     "fs": "20px",
+     "fw": "400",
+     "bg": "rgba(0, 0, 0, 0)",
+     "color": "rgb(0, 102, 204)",
+     "shadow": "none",
+     "right": 423,
+     "bottom": 436
+    }
+   ],
+   "shadows": [],
+   "texts": [
+    {
+     "t": "내 코드를 넣어요",
+     "fs": "34px",
+     "fw": "600",
+     "c": "rgb(29, 29, 31)"
+    },
+    {
+     "t": "선생님이 나눠 준 카드의 코드 8자리를 넣거나",
+     "fs": "20px",
+     "fw": "400",
+     "c": "rgb(29, 29, 31)"
+    }
+   ],
+   "font": "\"Pretendard Variable\", Pretendard, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+   "sw": 768,
+   "cw": 768,
+   "sh": 1024
+  },
+  "student_badchar": [
+   "'0' 는 코드에 없는 글자예요. 카드를 다시 봐 주세요(숫자 0, 1 과 영어 O, I, L 은 쓰지 않아요)."
+  ],
+  "console": []
+ }
+}

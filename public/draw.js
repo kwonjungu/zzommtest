@@ -13,14 +13,67 @@ import { shapePoints, constrain, snap, PALETTE } from './shapes.js';
 export const SEND_GAP = 350;       // 묶음 간격(ms)
 export const BATCH_MAX = 20;       // 서버 한 번에 20선
 const PENDING_MAX = 400;           // 끊긴 동안 모아 둘 선 수 상한(넘으면 오래된 것부터 버림)
+export const BACKOFF_MAX = 10000;  // 재시도 물러남 상한(ms). 0.35초에서 두 배씩(감사 F-7: 503 동안 30명이 초당 86번 부르던 것)
 
-export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, grid = false, gridStep = 20, onError = () => {}, onLocal = () => {} }) {
+// ---- 보내기 대기열(DOM 없음, 시험 가능) ----
+// 획마다 그린 순간의 공개 범위(scope: 'shared' | 'mine')를 기록하고(D-T01-3), 한 묶음에는 같은 범위의 획만 담는다.
+// 쪽과 세대는 획 자체(s.page, s.epoch)에 그린 순간 값으로 이미 들어 있다. 보내는 쪽(send)은 묶음의 범위를 meta 로 받는다.
+export function takeBatch(queue, max = BATCH_MAX) {
+    if (!queue.length) return [];
+    const scope = queue[0].scope;
+    const out = [];
+    for (const q of queue) { if (q.scope !== scope || out.length >= max) break; out.push(q); }
+    return out;
+}
+export function createSendQueue({ send, onSent = () => {}, onDrop = () => {}, onError = () => {}, schedule = (fn, ms) => setTimeout(fn, ms), cancel = t => clearTimeout(t), isOnline = () => true, gap = SEND_GAP, max = PENDING_MAX, backoffMax = BACKOFF_MAX }) {
+    // queue 는 아직 보내지 않은 획, inflight 는 지금 보내는 묶음. 상한 처리는 queue 에만 한다(D-T02-2: 전송 중 묶음 보호).
+    // fails: 잇달아 재시도로 실패한 횟수. 다음 보내기 간격 = gap × 2^fails (최대 backoffMax). 한 번 성공하면 0 으로(F-7).
+    let queue = [], inflight = [], timer = null, sending = false, destroyed = false, fails = 0;
+    const delay = () => Math.min(backoffMax, gap * Math.pow(2, fails));
+    function push(item) {   // item: { tmp, s, scope }
+        if (item.scope !== 'shared' && item.scope !== 'mine') throw new Error('scope 없음');
+        queue.push(item);
+        if (queue.length > max) onDrop(queue.splice(0, queue.length - max));   // 보내지 않은 가장 오래된 획부터
+        if (!timer && !sending) timer = schedule(flush, delay());
+    }
+    async function flush() {
+        timer = null;
+        if (sending || !queue.length || destroyed) return;
+        if (!isOnline()) return;   // online 사건에서 다시
+        sending = true;
+        const batch = takeBatch(queue);
+        queue.splice(0, batch.length); inflight = batch;   // 묶음을 대기열에서 꺼내 둔다. 그사이 상한이 넘어도 이 묶음과 다음 획은 건드리지 않는다
+        try {
+            await send(batch.map(b => b.s), { scope: batch[0].scope });
+            fails = 0;
+            onSent(batch);
+        } catch (e) {
+            if (e && e.retry) {
+                fails = Math.min(fails + 1, 16);
+                // 끊김: 묶음을 맨 앞에 되돌려 다시 보낸다. 범위는 항목에 고정돼 있어 그사이 모드가 바뀌어도 그대로 간다
+                queue = batch.concat(queue);
+                if (queue.length > max) onDrop(queue.splice(0, queue.length - max));
+            } else { fails = 0; onError(e, batch); }
+        } finally {
+            inflight = []; sending = false;
+            if (queue.length && !timer && !destroyed) timer = schedule(flush, delay());
+        }
+    }
+    return { push, flush, pending: () => queue.length + inflight.length, nextDelay: delay, failures: () => fails, destroy() { destroyed = true; cancel(timer); timer = null; } };
+}
+
+export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, grid = false, gridStep = 20, onError = () => {}, onLocal = () => {}, getScope = () => 'shared' }) {
     const ctx = canvas.getContext('2d');
     let tool = { tool: 'pen', color: PALETTE.pen[2], w: 0.004 };
     let strokes = [];              // 저장된 선(구독)
-    const local = new Map();       // 아직 저장 확인 안 된 내 선 (임시 id → 선)
-    let queue = [], timer = null, sending = false, locked = false, destroyed = false;
+    const local = new Map();       // 아직 저장 확인 안 된 내 선 (임시 id → { s, scope })
+    const curScope = () => (getScope() === 'mine' ? 'mine' : 'shared');
+    // 화면에 보일 임시 선: 지금 범위와 쪽, 세대가 같은 것만(모드가 바뀌면 이전 범위의 임시 선이 섞이지 않게, D-T02-2)
+    const visibleLocal = () => [...local.values()].filter(l => l.scope === curScope() && l.s.page === page && l.s.epoch === epoch).map(l => l.s);
+    let locked = false, destroyed = false;
+    let bg = null;                 // 바탕 쪽 그림(Image 또는 ImageBitmap). 판서 아래에 깐다(초기 앱: 자료 위 판서)
     let draft = null;              // 그리는 중인 선
+    let draftScope = null;         // 그 선을 시작할 때의 범위
     const pointers = new Map();    // 지금 닿은 손가락들(두 손가락 정형)
     let shiftKey = false;
 
@@ -77,9 +130,10 @@ export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, 
         if (destroyed) return;
         const { w, h } = size();
         ctx.clearRect(0, 0, w, h);
+        if (bg) { try { ctx.drawImage(bg, 0, 0, w, h); } catch { /* 깨진 그림은 건너뛴다 */ } }
         if (grid) drawGrid(w, h);
         // 형광펜이 아래, 펜과 도형이 위
-        const all = [...strokes.filter(s => s.page === page && s.epoch === epoch), ...local.values()].sort((a, b) => (a.tool === 'hl' ? 0 : 1) - (b.tool === 'hl' ? 0 : 1));
+        const all = [...strokes.filter(s => s.page === page && s.epoch === epoch), ...visibleLocal()].sort((a, b) => (a.tool === 'hl' ? 0 : 1) - (b.tool === 'hl' ? 0 : 1));
         for (const s of all) paint(s, w, h);
         if (draft) paint(draft, w, h);
     }
@@ -103,6 +157,7 @@ export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, 
         draft = tool.tool === 'shape'
             ? { ...shapeDraft(x, y, x, y), _start: [x, y] }
             : { page, epoch, tool: tool.tool, color: tool.color, w: tool.w, pts: [x, y, ev.pressure || 0.5] };
+        draftScope = curScope();   // 획을 시작할 때 범위를 고정한다(쪽과 세대는 위 draft 에 시작 값으로 들어 있다, D-T02-2)
         ev.preventDefault(); redraw();
     }
     function move(ev) {
@@ -112,7 +167,8 @@ export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, 
         const [x, y] = toUnit(ev);
         if (draft.tool === 'shape') {
             const [sx, sy] = draft._start;
-            draft = { ...shapeDraft(sx, sy, x, y, pointers.size > 1), _start: [sx, sy] };
+            const keep = { page: draft.page, epoch: draft.epoch };   // 도형을 늘리는 동안에도 시작 때 쪽과 세대 유지
+            draft = { ...shapeDraft(sx, sy, x, y, pointers.size > 1), ...keep, _start: [sx, sy] };
         } else if (draft.pts.length < 4500 - 3) {
             const n = draft.pts.length;
             if (Math.hypot(x - draft.pts[n - 3], y - draft.pts[n - 2]) > 0.0015) draft.pts.push(x, y, ev.pressure || 0.5);
@@ -123,12 +179,12 @@ export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, 
         const first = [...pointers.keys()][0] === ev.pointerId;
         pointers.delete(ev.pointerId);
         if (!draft || !first) return;
-        const s = draft; draft = null; delete s._start;
+        const s = draft, scope = draftScope; draft = null; draftScope = null; delete s._start;
         const ok = s.tool === 'shape' ? !(s.x1 === s.x2 && s.y1 === s.y2) && Math.hypot(s.x2 - s.x1, s.y2 - s.y1) > 0.005 : s.pts.length >= 6;
         if (ok) {
             if (s.pts) s.pts = s.pts.map(v => Math.round(v * 10000) / 10000);
             const tmp = 'tmp' + Math.random().toString(36).slice(2);
-            local.set(tmp, s); onLocal(s); enqueue(tmp, s);
+            local.set(tmp, { s, scope }); onLocal(s); sq.push({ tmp, s, scope });   // 시작할 때 고정한 범위로 보낸다
         }
         redraw();
     }
@@ -143,43 +199,36 @@ export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, 
     const online = () => flush();
     window.addEventListener('online', online);
 
-    // ---- 보내기: 0.35초 묶음, 끊기면 모아 두기 ----
-    function enqueue(tmp, s) {
-        queue.push({ tmp, s });
-        if (queue.length > PENDING_MAX) { const drop = queue.splice(0, queue.length - PENDING_MAX); for (const d of drop) local.delete(d.tmp); }
-        if (!timer) timer = setTimeout(flush, SEND_GAP);
-    }
-    async function flush() {
-        timer = null;
-        if (sending || !queue.length || destroyed) return;
-        if (navigator.onLine === false) return;   // online 사건에서 다시
-        sending = true;
-        const batch = queue.slice(0, BATCH_MAX);
-        try {
-            await send(batch.map(b => b.s));
-            queue.splice(0, batch.length);
-            // 저장된 선은 구독으로 돌아온다. 잠깐 겹쳐 보여도 되도록 조금 뒤에 임시 선을 지운다.
-            setTimeout(() => { for (const b of batch) local.delete(b.tmp); redraw(); }, 1500);
-        } catch (e) {
-            if (e && e.retry) { /* 끊김: 그대로 두고 다시 */ }
-            else { queue.splice(0, batch.length); for (const b of batch) local.delete(b.tmp); onError(e); redraw(); }
-        } finally {
-            sending = false;
-            if (queue.length && !timer) timer = setTimeout(flush, queue.length ? SEND_GAP : 2000);
-        }
-    }
+    // ---- 보내기: 0.35초 묶음, 끊기면 모아 두기(범위별 묶음, createSendQueue) ----
+    const sq = createSendQueue({
+        send,
+        isOnline: () => navigator.onLine !== false,
+        onDrop: drop => { for (const d of drop) local.delete(d.tmp); },
+        // 저장된 선은 구독으로 돌아온다. 잠깐 겹쳐 보여도 되도록 조금 뒤에 임시 선을 지운다.
+        onSent: batch => setTimeout(() => { for (const b of batch) local.delete(b.tmp); redraw(); }, 1500),
+        onError: (e, batch) => { for (const b of batch) local.delete(b.tmp); onError(e); redraw(); }
+    });
+    const flush = () => sq.flush();
 
     fit();
     return {
         setTool(t) { tool = { ...tool, ...t }; },
         setStrokes(list) { strokes = Array.isArray(list) ? list : []; redraw(); },
-        setPage(p, e = 0) { page = p; epoch = e; draft = null; redraw(); },
+        setPage(p, e = 0) { page = p; epoch = e; draft = null; draftScope = null; redraw(); },
+        // 쪽마다 가로세로 비율(높이/너비)이 다르다(세로 쪽 자료 등). 바꾸면 캔버스 높이를 다시 맞춘다
+        setAspect(a) { const v = Number(a); if (v > 0.2 && v < 5 && Math.abs(v - aspect) > 1e-4) { aspect = v; fit(); } },
+        getAspect: () => aspect,
+        // 바탕 쪽 그림. null 이면 흰 바탕
+        setBackground(img) { bg = img || null; redraw(); },
+        // 모드(함께, 각자)가 바뀌면 화면이 부른다: 진행 중 획을 취소하고 이전 범위의 임시 선을 화면에서 뺀다(보내는 중인 것은 그대로 간다)
+        cancelStroke() { draft = null; draftScope = null; pointers.clear(); redraw(); },
+        visibleLocal,
         setGrid(on) { grid = !!on; redraw(); },
-        setLocked(on) { locked = !!on; if (locked) draft = null; redraw(); },
-        pending: () => queue.length,
+        setLocked(on) { locked = !!on; if (locked) { draft = null; draftScope = null; } redraw(); },
+        pending: () => sq.pending(),
         flush,
         destroy() {
-            destroyed = true; clearTimeout(timer); ro.disconnect();
+            destroyed = true; sq.destroy(); ro.disconnect();
             canvas.removeEventListener('pointerdown', down); canvas.removeEventListener('pointermove', move);
             canvas.removeEventListener('pointerup', up); canvas.removeEventListener('pointercancel', up);
             window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); window.removeEventListener('online', online);
@@ -188,10 +237,10 @@ export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, 
 }
 
 // 서버로 보내는 send 를 만드는 도우미(api 는 줄 F 의 public/api.js). 네트워크 실패와 5xx 는 retry 로 표시한다.
-export function makeSender(postJson, lid, { mine = false } = {}) {
-    return async list => {
+export function makeSender(postJson, lid) {
+    return async (list, meta = {}) => {
         let r;
-        try { r = await postJson(`/api/lessons/${lid}/strokes`, { strokes: list, mine }); }
+        try { r = await postJson(`/api/lessons/${lid}/strokes`, { strokes: list, mine: meta.scope === 'mine' }); }
         catch (e) { throw Object.assign(e || new Error('network'), { retry: true }); }
         return r;
     };

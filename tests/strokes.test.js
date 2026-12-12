@@ -284,3 +284,23 @@ test('감사 3차 D1: 띄우기와 쪽 지우기는 같음 조건 하나로만 �
         assert.ok(seen.length >= 3);
     } finally { s.close(); }
 });
+
+test('C-T03-4: 학생은 지금 단계의 쪽(step.pageNo)에만 그리고, 교사는 다른 쪽도 그린다', async () => {
+    const s = await setup();
+    try {
+        const L = s.fb.docs.get(`class_lessons/${LID}`);
+        s.fb.docs.set(`class_lessons/${LID}`, { ...L, page: 7, step: { id: 'st1', kind: 'page', pageNo: 7 }, stepVer: 3 });
+        let r = await s.call('POST', `/lessons/${LID}/strokes`, { student: ST3, body: { strokes: [pen(1)] } });
+        assert.strictEqual(r.status, 409, JSON.stringify(r.body)); assert.strictEqual(r.body.error, 'wrong_page');
+        assert.strictEqual([...s.fb.docs.keys()].filter(p => p.startsWith(`class_lessons/${LID}/strokes/`)).length, 0, '거절된 선은 저장 안 됨');
+        s.tick(400);
+        r = await s.call('POST', `/lessons/${LID}/strokes`, { student: ST3, body: { strokes: [pen(7)] } });
+        assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+        s.tick(400);
+        r = await s.call('POST', `/lessons/${LID}/strokes`, { teacher: 'u1', body: { strokes: [pen(2)] } });
+        assert.strictEqual(r.status, 201, '교사는 준비를 위해 다른 쪽에도 그린다');
+        // 거절된 학생 선은 장부를 되돌린다: 쪽 1 학생 장부가 0
+        const led = await s.redis.hgetall(Object.keys(Object.fromEntries(s.redis.data)).find(k => k.includes(':strokes:') && k.includes(LID)) || 'none');
+        assert.ok(!led || !Object.keys(led).some(f => f.startsWith('shared:1|') && Number(led[f]) > 0), '쪽 1 장부 남지 않음');
+    } finally { s.close(); }
+});

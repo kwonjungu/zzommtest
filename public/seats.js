@@ -41,31 +41,25 @@ export function seatSummary(states) {
 // ---- 그리기: 순수 문자열(시험 가능) + DOM 붙이기 ----
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const CONN_LABEL = { online: '접속', stale: '잠시 끊김', left: '나감', never: '안 들어옴' };
+// 색을 못 구별해도 상태를 알 수 있게 칸에 보이는 짧은 글(접속 중은 아무 표시 없음 — 문제없는 학생은 조용히, 설계 1-3)
+const CONN_MARK = { online: '', stale: '끊김', left: '나감', never: '' };
 
 export function seatsHtml(states) {
   const cells = states.map(s => {
     const alert = s.alerts.length ? `<span class="seat-dot" aria-hidden="true"></span><span class="seat-alert">${esc(s.alerts.join(', '))}</span>` : '';
     const label = `${s.no}번 ${s.nick ? esc(s.nick) + ' ' : ''}${CONN_LABEL[s.conn]}${s.alerts.length ? ', ' + esc(s.alerts.join(', ')) : ''}`;
+    const mark = CONN_MARK[s.conn] ? `<span class="seat-state" aria-hidden="true">${CONN_MARK[s.conn]}</span>` : '';
     return `<button type="button" class="seat seat--${s.conn}${s.alerts.length ? ' seat--alert' : ''}" data-no="${s.no}" aria-label="${label}">`
       + `<span class="seat-no">${s.no}</span>`
       + (s.conn === 'left' || s.conn === 'never' ? '' : `<span class="seat-nick">${esc(s.nick)}</span>`)
-      + alert + `</button>`;
+      + mark + alert + `</button>`;
   }).join('');
-  return `<div class="seats" role="list">${cells}</div>`;
+  // 칸은 단추라 목록(list) 역할을 붙이면 항목(listitem)이 없어 잘못된 구조가 된다. 묶음(group)과 이름만 준다.
+  return `<div class="seats" role="group" aria-label="좌석표 ${states.length}칸">${cells}</div>`;
 }
 
-export const SEATS_CSS = `
-.seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
-.seat{position:relative;min-height:64px;padding:8px;border:1px solid #e0e0e0;border-radius:18px;background:#fff;color:#1d1d1f;
-  font:400 14px/1.3 Pretendard,system-ui,sans-serif;text-align:left;display:flex;flex-direction:column;gap:2px;box-shadow:none;cursor:pointer}
-.seat:active{transform:scale(.95)}
-.seat-no{font-weight:600;font-size:17px}
-.seat-nick{color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.seat--stale{opacity:.55;border-style:dashed}
-.seat--left,.seat--never{background:#f5f5f7;color:#7a7a7a;border-color:#f0f0f0}
-.seat-dot{position:absolute;top:8px;right:8px;width:10px;height:10px;border-radius:50%;background:#E5484D}
-.seat-alert{font-size:12px;color:#1d1d1f;font-weight:600}
-`;
+// 좌석표 모양은 public/style.css(.seats, .seat, .seat-dot 등)가 맡는다(D-T01-2, T1-B). 예전 호출과 맞추려고 이름만 빈 값으로 둔다.
+export const SEATS_CSS = '';
 
 export function renderSeats(container, input) {
   const states = seatStates(input);

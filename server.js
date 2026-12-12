@@ -35,7 +35,11 @@ app.use('/api', (req, res, next) => classEnabled() ? next()
 
 // 라우터 조립: 저장소가 없으면(서비스 계정이나 Redis 미설정) 503. target 을 받아 시험에서도 같은 조립을 쓴다
 function mountApi(deps, target = app) {
-    const routers = ['./lib/rooms', './lib/lessons', './lib/strokes', './lib/people'];
+    // 초기 앱(docs/MVP.md): 과제와 퀴즈는 CLASS_FEATURES 에 이름을 넣어야 켜진다(기본 꺼짐, 아스트라 T03 D-T03-6, C-T02-9)
+    const features = new Set(String(process.env.CLASS_FEATURES || '').split(',').map(x => x.trim()).filter(Boolean));
+    const routers = ['./lib/rooms', './lib/lessons', './lib/strokes', './lib/people', './lib/polls', './lib/plan', './lib/materials'];
+    if (features.has('tasks')) routers.push('./lib/tasks');
+    if (features.has('quiz')) routers.push('./lib/quiz', './lib/quiz-gen');
     for (const m of routers) target.use('/api', require(m).createRouter(deps));
     return target;
 }

@@ -1,6 +1,6 @@
 // 학생 화면: 개인 코드 입장(4자리씩 끊어 표시, 붙여넣기 허용) → 처음 한 번 별명 → 수업 기다리기 또는 수업 화면.
 // 막힌 코드는 풀리는 시각, 내보내지면 내보내짐 화면. 공용 기기가 기본이라 출입증은 탭을 닫으면 사라진다(api.js).
-import { h, show, toast, topRight, kstText, errText } from './ui.js';
+import { h, show, topRight, kstText, errText, fieldError, clearFieldError } from './ui.js';
 import * as api from './api.js';
 import { mountLesson } from './lesson.js';
 
@@ -23,14 +23,24 @@ function codeView(prefill = '', msg = '') {
   stopWait();
   const inp = h('input', { class: 'code-input', type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'characters',
     spellcheck: 'false', maxlength: '9', placeholder: 'ABCD-EFGH', 'aria-label': '내 코드 8자리' });
-  const note = h('p', { class: 'muted', role: 'alert' }, msg);
+  inp.id = 'code-input';
+  // 안내 줄: 빈칸과 자리 수 안내는 여기(조용히 읽힘), 틀린 글자는 칸 아래 오류(field-error, aria-invalid)로만 알린다
+  const note = h('p', { class: 'muted', ...(msg ? { role: 'alert' } : { 'aria-live': 'polite' }) }, msg || '8자리를 넣으면 들어가기 단추가 켜져요.');
+  let badShown = '';
   const go = h('button', { class: 'btn-primary', type: 'button', disabled: true }, '들어가기');
   const set = v => {
     const c = clean(v).slice(0, 8);
-    const bad = [...c].find(ch => !ABC.includes(ch));
+    const bads = [...new Set([...c].filter(ch => !ABC.includes(ch)))];   // 틀린 글자를 모두(겹치면 한 번) 알린다(T02 C-T02-1)
+    const bad = bads.join('');
     inp.value = fmt(c);
     go.disabled = c.length !== 8 || !!bad;
-    note.textContent = bad ? `'${bad}' 는 코드에 없는 글자예요. 카드를 다시 봐 주세요(숫자 0, 1 과 영어 O, I, L 은 쓰지 않아요).` : (c.length && c.length < 8 ? `${8 - c.length}자리 더 넣어 주세요.` : msg);
+    if (bad) {
+      if (badShown !== bad) { badShown = bad; fieldError(inp, `${bads.map(ch => `'${ch}'`).join(', ')} 는 코드에 없는 글자예요. 카드를 다시 봐 주세요(숫자 0, 1 과 영어 O, I, L 은 쓰지 않아요).`); }
+      note.textContent = '';
+    } else {
+      if (badShown) { badShown = ''; clearFieldError(inp); }
+      note.textContent = !c.length ? (msg || '8자리를 넣으면 들어가기 단추가 켜져요.') : (c.length < 8 ? `${8 - c.length}자리 더 넣어 주세요.` : (msg || ''));
+    }
   };
   inp.addEventListener('input', () => set(inp.value));
   inp.addEventListener('paste', e => { e.preventDefault(); set((e.clipboardData || window.clipboardData).getData('text')); });
@@ -66,7 +76,8 @@ function nickView(code) {
   const go = h('button', { class: 'btn-primary', type: 'button' }, '좋아요');
   const run = () => {
     const n = inp.value.trim();
-    if (!n) { toast('별명을 적어 주세요.'); return inp.focus(); }
+    if (!n) return fieldError(inp, '별명을 적어 주세요.');
+    clearFieldError(inp);
     submitCode(code, n);
   };
   go.addEventListener('click', run);
@@ -127,9 +138,11 @@ async function enterLesson(lid) {
     sid = (await api.classClaims()).sid || '';
   } catch (e) { return handleOut(e); }
   inLid = lid;
+  let qbox = null;
   mountLesson({
     role: 'student', room: { rid: p.rid, name: p.roomName || '' }, lid, no: p.no, sid, api,
     onExit: async reason => {
+      try { qbox?.destroy(); } catch { /* 이미 정리됨 */ }
       inLid = '';
       if (!reason) return leave();
       if (reason === 'ended') return endedView();
@@ -138,6 +151,42 @@ async function enterLesson(lid) {
       catch (e) { return handleOut(e); }
     }
   });
+  qbox = mountQuestionBox({ lid, sid });
+}
+
+// ================= 초기 앱: 선생님이 띄운 질문에 그 자리에서 답하기(docs/MVP.md) =================
+// 수업 문서의 step 이 질문이면 판서 위에 질문 판을 띄우고, 쪽으로 넘어가면 닫는다. 답하는 화면은 E 줄의 question.js.
+function mountQuestionBox({ lid, sid }) {
+  const host = document.querySelector('.lesson');
+  if (!host) return { destroy() {} };
+  const box = h('section', { class: 'question-box', hidden: true, 'aria-live': 'polite', 'aria-label': '선생님 질문' });
+  host.append(box);
+  let off = null, shown = '', part = null, mod = null, gone = false;
+  const close = () => { try { part?.destroy?.(); } catch { /* 무시 */ } part = null; shown = ''; box.hidden = true; box.replaceChildren(); };
+  const open = async step => {
+    const key = step.pid;   // 서버가 질문을 낸 뒤에야 pid 가 생긴다. 그 전에는 기다린다
+    if (!key || key === shown) return;
+    close(); shown = key;
+    box.hidden = false;
+    box.append(h('p', { class: 'big-note' }, '선생님이 질문했어요'));
+    const slot = h('div', { class: 'stack' });
+    box.append(slot);
+    try { mod = mod || await import('./question.js'); } catch { mod = null; }
+    if (gone || shown !== key) return;
+    const mount = mod && mod.mountQuestion;
+    if (typeof mount !== 'function') { slot.append(h('p', { class: 'muted' }, '질문 화면을 준비하고 있어요. 선생님 화면을 봐 주세요.')); return; }
+    try { part = mount(slot, { lid, pid: step.pid, api }) || null; }
+    catch (e) { slot.append(h('p', { class: 'muted' }, errText(e))); }
+  };
+  (async () => {
+    try {
+      off = await api.watchDoc(`class_lessons/${lid}`, l => {
+        const st = l?.step;
+        if (st && st.kind === 'question') open(st); else close();
+      }, () => close());
+    } catch { /* 수업 화면이 따로 알린다 */ }
+  })();
+  return { destroy() { gone = true; try { off?.(); } catch { /* 무시 */ } close(); box.remove(); } };
 }
 
 function endedView() {

@@ -88,6 +88,10 @@
         allow write: if false;
       }
       match /people/{no} { allow read: if clLTeacher(); allow write: if false; }
+      // 초기 앱(MVP-CONTRACT, 아스트라 T03 D-T03-4, D-T03-5): 수업 순서, 자료 쪽 목록, 준비한 질문은 교사만. 학생은 수업 문서의 step 과 revealed, 출제된 polls 만 본다
+      match /plan/{d} { allow read: if clLTeacher(); allow write: if false; }
+      match /assets/{a} { allow read: if clLTeacher(); allow write: if false; }
+      match /drafts/{q} { allow read: if clLTeacher(); allow write: if false; }
       match /hands/{sid} { allow read: if clLTeacher() || clLMe(sid); allow write: if false; }
       match /mine/{sid} {
         allow read: if clLTeacher() || clLMe(sid);

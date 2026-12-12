@@ -181,3 +181,160 @@ test('감사 5차 N1: 다시 시도 목록의 교사가 그 사이 다시 동의
     assert.deepStrictEqual(Object.keys((await redis.hgetall(AUTH_RETRY_KEY)) || {}), [], '목록에서는 뺌');
     assert.strictEqual(fb.docs.has(`class_teachers/${BACK}`), true);
 });
+
+// ===== T02 C-T02-8: 새 Redis 자료(투표 원표, 퀴즈 정답과 원표, 퀴즈 생성 캐시) 정리 =====
+const purgeMod = require('../lib/purge');
+const polls = require('../lib/polls');
+const quiz = require('../lib/quiz');
+const quizGen = require('../lib/quiz-gen');
+
+test('T02 L: 정리 작업의 키 이름이 lib/polls.js, lib/quiz.js 와 같다', () => {
+    assert.strictEqual(purgeMod.pollKey('lx', 'px'), polls.voteKey('lx', 'px'));
+    assert.strictEqual(purgeMod.quizKeyKey('rx', 'qx', 'ux'), quiz.keyKey('rx', 'qx', 'ux'));
+    assert.strictEqual(purgeMod.quizBallotKey('rx', 'qx', 'ux', 3), quiz.ballotKey('rx', 'qx', 'ux', 3));
+    // pollcount 는 polls.js 에 함수가 없어 소스 글자로 대조한다
+    const src = require('fs').readFileSync(require.resolve('../lib/polls.js'), 'utf8');
+    assert.ok(src.includes('`class:pollcount:${lid}`') && purgeMod.pollCountKey('L') === 'class:pollcount:L');
+    // 퀴즈 생성 캐시는 원문 해시라 이름으로 다시 만들 수 없다: class: 로 시작해야 반 색인(roomKeysKey) 등록 뒤 정리 대상이 된다
+    const qsrc = require('fs').readFileSync(require.resolve('../lib/quiz-gen.js'), 'utf8');
+    assert.ok(qsrc.includes('`class:quizgen:${rid}:${h}`'), 'quiz-gen 캐시 키 모양이 바뀌면 정리 등록 방식도 다시 본다');
+    assert.strictEqual(typeof quizGen.cacheKey, 'function');
+});
+
+test('T02 L: 수업 정리는 그 수업의 투표 원표와 문항 수 장부를 지우고, 다른 수업의 원표와 쭘 키는 남긴다', async () => {
+    const { fb, redis, now } = setup();
+    for (const pid of ['pa1aaaaaa', 'pa2aaaaaa']) {
+        fb.docs.set(`class_lessons/${LID}/polls/${pid}`, { kind: 'mc' });
+        await redis.hset(polls.voteKey(LID, pid), { '#status': 'closed', [`v:${S1}`]: '1' });
+    }
+    await redis.set(`class:pollcount:${LID}`, 2);
+    await redis.hset(polls.voteKey(LID_NEW, 'pkeepkeep'), { '#status': 'open' });
+    await redis.set('zz:vote:keep', 'keep');
+    await createPurge({ fb, redis, now }).run({ budgetMs: 60000 });
+    for (const pid of ['pa1aaaaaa', 'pa2aaaaaa']) assert.deepStrictEqual(await redis.hgetall(polls.voteKey(LID, pid)), null, '원표 지움 ' + pid);
+    assert.strictEqual(await redis.get(`class:pollcount:${LID}`), null);
+    assert.ok(await redis.hgetall(polls.voteKey(LID_NEW, 'pkeepkeep')), '30일 안 된 수업의 원표는 남김');
+    assert.strictEqual(await redis.get('zz:vote:keep'), 'keep');
+    assert.deepStrictEqual(under(fb, `class_lessons/${LID}/polls`), []);
+});
+
+test('T02 L: 반 정리는 퀴즈 정답 키와 문항별 원표, 반 색인에 등록된 생성 캐시를 지우고 다른 반 것은 남긴다', async () => {
+    const t = Date.UTC(2027, 2, 2, 3);   // 새 학년도라 RID(2026-03 생성)가 지울 대상
+    const { fb, redis, now } = setup({ t });
+    const set = (p, d) => fb.docs.set(p, d);
+    set(`class_rooms/${RID2}`, { name: '새 반', owner: 'u2', seats: 2, createdAt: Date.UTC(2027, 2, 1, 1) });
+    set(`class_rooms/${RID}/quizzes/q1aaaaaaa`, { title: '퀴즈' });
+    set(`class_rooms/${RID}/quizzes/q1aaaaaaa/runs/u1aaaaaaa`, { mode: 'live', count: 3 });
+    set(`class_rooms/${RID}/quizzes/q1aaaaaaa/runs/u2aaaaaaa`, { mode: 'self' });   // count 없는 옛 회차
+    await redis.set(quiz.keyKey(RID, 'q1aaaaaaa', 'u1aaaaaaa'), JSON.stringify([{ a: 1 }]));
+    for (let i = 0; i < 3; i++) await redis.hset(quiz.ballotKey(RID, 'q1aaaaaaa', 'u1aaaaaaa', i), { '#end': '1' });
+    await redis.hset(quiz.ballotKey(RID, 'q1aaaaaaa', 'u2aaaaaaa', 7), { '#end': '1' });
+    const cache = `class:quizgen:${RID}:deadbeef`;
+    await redis.set(cache, '{}');
+    await redis.hset(roomKeysKey(RID), { [cache]: 1 });   // 등록 방식 제안: quiz-gen 이 캐시를 쓸 때 반 색인에 넣는다
+    const keepKey = quiz.keyKey(RID2, 'q9aaaaaaa', 'u9aaaaaaa');
+    await redis.set(keepKey, '[]');
+    await createPurge({ fb, redis, now }).run({ budgetMs: 60000 });
+    assert.strictEqual(await redis.get(quiz.keyKey(RID, 'q1aaaaaaa', 'u1aaaaaaa')), null, '정답 키 지움');
+    for (let i = 0; i < 3; i++) assert.strictEqual(await redis.hgetall(quiz.ballotKey(RID, 'q1aaaaaaa', 'u1aaaaaaa', i)), null, '원표 지움 q' + i);
+    assert.strictEqual(await redis.hgetall(quiz.ballotKey(RID, 'q1aaaaaaa', 'u2aaaaaaa', 7)), null, 'count 없는 회차도 원표 지움');
+    assert.strictEqual(await redis.get(cache), null, '반 색인에 등록된 생성 캐시 지움');
+    assert.deepStrictEqual(await redis.get(keepKey), [], '다른 반 정답 키는 남김(가짜 Redis 는 JSON 을 객체로 돌려줌)');
+    assert.deepStrictEqual(under(fb, `class_rooms/${RID}`), []);
+});
+
+test('T02 L: 교사 탈퇴(1년 미사용 정리)도 그 반의 퀴즈와 투표 Redis 자료까지 지운다', async () => {
+    const { fb, redis, now } = setup();
+    const t = now(), OLD = 'uidold0002', R_OLD = 'roldroldrold2', L_OLD = 'loldoldoldol2';
+    await fb.set(`class_teachers/${OLD}`, { name: '옛', consentVer: 1, lastLoginAt: t - 400 * DAY });
+    await fb.set(`class_rooms/${R_OLD}`, { name: '옛 반', owner: OLD, seats: 1, createdAt: t - 10 * DAY });
+    await fb.set(`class_rooms/${R_OLD}/access/now`, { liveLid: '', seats: {} });
+    await fb.set(`class_rooms/${R_OLD}/quizzes/q1aaaaaaa/runs/u1aaaaaaa`, { count: 1 });
+    await fb.set(`class_rooms/${R_OLD}/quizzes/q1aaaaaaa`, { title: 'q' });
+    await fb.set(`class_lessons/${L_OLD}`, { rid: R_OLD, status: 'ended', closeAt: t - DAY });
+    await fb.set(`class_lessons/${L_OLD}/polls/pz1aaaaaa`, { kind: 'ox' });
+    await redis.set(quiz.keyKey(R_OLD, 'q1aaaaaaa', 'u1aaaaaaa'), '[]');
+    await redis.hset(quiz.ballotKey(R_OLD, 'q1aaaaaaa', 'u1aaaaaaa', 0), { '#end': '1' });
+    await redis.hset(polls.voteKey(L_OLD, 'pz1aaaaaa'), { '#status': 'open' });
+    await redis.set(`class:pollcount:${L_OLD}`, 1);
+    const out = await createPurge({ fb, redis, now }).run({ budgetMs: 60000 });
+    assert.strictEqual(out.teachersRemoved, 1);
+    assert.strictEqual(await redis.get(quiz.keyKey(R_OLD, 'q1aaaaaaa', 'u1aaaaaaa')), null);
+    assert.strictEqual(await redis.hgetall(quiz.ballotKey(R_OLD, 'q1aaaaaaa', 'u1aaaaaaa', 0)), null);
+    assert.strictEqual(await redis.hgetall(polls.voteKey(L_OLD, 'pz1aaaaaa')), null, '탈퇴 교사 반의 수업 투표 원표');
+    assert.strictEqual(await redis.get(`class:pollcount:${L_OLD}`), null);
+    assert.deepStrictEqual(under(fb, `class_lessons/${L_OLD}`), []);
+});
+
+// ---- 초기 앱(MVP-CONTRACT, M1-F): 자료 파일, 수업 순서와 자료 목록과 준비한 질문, 멈춘 업로드, 등록된 원표 ----
+const { lessonKeysKey } = require('../lib/purge');
+const files = fb => [...(fb.__objects || [])];
+async function listAll(fb, prefix) { const { items } = await fb.storage.list(prefix, { max: 10000 }); return items.map(i => i.name); }
+
+test('M1-F: 수업 정리는 class/{rid}/{lid}/ 자료 파일과 plan, assets, drafts 를 지우고 다른 수업 자료와 쭘 파일은 남긴다', async () => {
+    const { fb, redis, now } = setup();
+    const set = (p, d) => fb.docs.set(p, d);
+    set(`class_lessons/${LID}/plan/main`, { items: [{ id: 'i1', kind: 'page', assetId: 'aaaaaaaaaaaaa', n: 1, pageNo: 1 }], ver: 3 });
+    set(`class_lessons/${LID}/assets/aaaaaaaaaaaaa`, { status: 'ready', pages: 2, at: now() - 41 * DAY });
+    set(`class_lessons/${LID}/drafts/q1aaaaaaa`, { kind: 'ox', text: '?' });
+    fb.put(`class/${RID}/${LID}/aaaaaaaaaaaaa/p1.webp`, 100, 'image/webp');
+    fb.put(`class/${RID}/${LID}/aaaaaaaaaaaaa/t1.webp`, 10, 'image/webp');
+    fb.put(`class/${RID}/${LID_NEW}/bbbbbbbbbbbbb/p1.webp`, 100, 'image/webp');   // 최근 수업(남아야 함)
+    fb.put('zzoom/mabcdefabcdef/u1/p001.webp', 100, 'image/webp');              // 쭘(절대 건드리면 안 됨)
+    const P = createPurge({ fb, redis, now });
+    await P.enqueue(LID);
+    assert.strictEqual(await P.purgeLesson(LID, now() + 60000), true);
+    assert.deepStrictEqual(await listAll(fb, `class/${RID}/${LID}/`), []);
+    assert.deepStrictEqual(await listAll(fb, `class/${RID}/${LID_NEW}/`), [`class/${RID}/${LID_NEW}/bbbbbbbbbbbbb/p1.webp`]);
+    assert.deepStrictEqual(await listAll(fb, 'zzoom/'), ['zzoom/mabcdefabcdef/u1/p001.webp']);
+    for (const sub of ['plan', 'assets', 'drafts']) assert.deepStrictEqual(under(fb, `class_lessons/${LID}/${sub}`), [], sub);
+});
+
+test('M1-F: 주입한 storage.removePrefix(prefix) 가 있으면 그것으로 수업 자료 접두사를 지운다', async () => {
+    const { fb, redis, now } = setup();
+    const removed = [];
+    const P = createPurge({ fb, redis, now, storage: { removePrefix: async p => { removed.push(p); } } });
+    assert.strictEqual(await P.purgeLesson(LID, now() + 60000), true);
+    assert.deepStrictEqual(removed, [`class/${RID}/${LID}/`]);
+});
+
+test('M1-F: 반 정리는 class/{rid}/ 아래 자료를 모두 지운다(수업 문서가 먼저 사라진 경우까지)', async () => {
+    const { fb, redis, now } = setup();
+    fb.put(`class/${RID}/lgonegonegone/a1/p1.webp`, 100, 'image/webp');   // 수업 문서가 이미 없는 자료
+    fb.put(`class/${RID2}/lxxxxxxxxxxxx/a1/p1.webp`, 100, 'image/webp');  // 다른 반(남아야 함)
+    const P = createPurge({ fb, redis, now });
+    assert.strictEqual(await P.purgeRoom(RID, now() + 60000), true);
+    assert.deepStrictEqual(await listAll(fb, `class/${RID}/`), []);
+    assert.deepStrictEqual(await listAll(fb, `class/${RID2}/`), [`class/${RID2}/lxxxxxxxxxxxx/a1/p1.webp`]);
+});
+
+test('M1-F: 하루 넘게 uploading 으로 멈춘 자료는 파일과 문서를 지우고, 다 올린 자료와 방금 시작한 업로드는 남긴다', async () => {
+    const { fb, redis, now } = setup();
+    const set = (p, d) => fb.docs.set(p, d);
+    set(`class_lessons/${LID_NEW}/assets/astuckstucks1`, { status: 'uploading', at: now() - 2 * DAY });
+    set(`class_lessons/${LID_NEW}/assets/areadyready11`, { status: 'ready', at: now() - 2 * DAY });
+    set(`class_lessons/${LID_NEW}/assets/afreshfresh11`, { status: 'uploading', at: now() - 3600000 });
+    fb.put(`class/${RID}/${LID_NEW}/astuckstucks1/p1.webp`, 100, 'image/webp');
+    fb.put(`class/${RID}/${LID_NEW}/areadyready11/p1.webp`, 100, 'image/webp');
+    fb.put(`class/${RID}/${LID_NEW}/afreshfresh11/p1.webp`, 100, 'image/webp');
+    const out = await createPurge({ fb, redis, now }).run({ budgetMs: 60000 });
+    assert.strictEqual(out.stuckUploads, 1);
+    assert.strictEqual(fb.docs.has(`class_lessons/${LID_NEW}/assets/astuckstucks1`), false);
+    assert.ok(fb.docs.has(`class_lessons/${LID_NEW}/assets/areadyready11`));
+    assert.ok(fb.docs.has(`class_lessons/${LID_NEW}/assets/afreshfresh11`));
+    assert.deepStrictEqual((await listAll(fb, `class/${RID}/${LID_NEW}/`)).sort(),
+        [`class/${RID}/${LID_NEW}/afreshfresh11/p1.webp`, `class/${RID}/${LID_NEW}/areadyready11/p1.webp`]);
+});
+
+test('M1-F: 수업 색인 class:lessonkeys:<lid> 에 등록된 원표 키(문서 쓰기 전에 실패한 것)도 지운다(T2-L 틈)', async () => {
+    const { fb, redis, now } = setup();
+    const orphan = `class:poll:${LID}:porphanorphan1`;
+    await redis.set(orphan, '1');
+    await redis.hset(lessonKeysKey(LID), { [orphan]: 1, 'zz:notmine': 1 });
+    await redis.set('zz:notmine', '1');
+    const P = createPurge({ fb, redis, now });
+    assert.strictEqual(await P.purgeLesson(LID, now() + 60000), true);
+    assert.strictEqual(await redis.get(orphan), null);
+    assert.strictEqual(await redis.get(lessonKeysKey(LID)), null);
+    assert.strictEqual(await redis.get('zz:notmine'), 1);   // class: 밖 키는 등록돼 있어도 안 지움
+});

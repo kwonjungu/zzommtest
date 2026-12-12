@@ -39,6 +39,19 @@ async function request(method, path, { body, headers = {}, timeout = 20000 } = {
   }
   return j || {};
 }
+// 그림(WebP) 보내고 받기. JSON 이 아닌 몸이라 request 와 따로 둔다
+async function requestBlob(method, path, { blob, headers = {}, timeout = 60000 } = {}) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const r = await fetch('/api' + path, { method, signal: ctl.signal, cache: 'no-store', headers: { ...(blob ? { 'Content-Type': 'image/webp' } : {}), ...headers }, body: blob });
+    if (!r.ok) { const j = await r.json().catch(() => null); throw new ApiError(r.status, j?.error || 'http_' + r.status, j?.message || '잠시 뒤 다시 해 주세요.', j || {}); }
+    return blob ? await r.json().catch(() => ({})) : await r.blob();
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(0, 'network', '인터넷 연결을 확인해 주세요.');
+  } finally { clearTimeout(t); }
+}
 // 429 는 서버가 알려 준 시간(없으면 1~5초 흩뜨려) 뒤 한 번 더(설계서 5-2)
 async function withRetry429(fn) {
   try { return await fn(); }
@@ -169,6 +182,10 @@ export const showStudent = (lid, sid, page) => tcall('POST', `/lessons/${enc(lid
 export const hideStudent = lid => tcall('DELETE', `/lessons/${enc(lid)}/show`);
 export const teacherPost = (path, body) => tcall('POST', path, body);
 export const teacherDelete = path => tcall('DELETE', path);
+export const teacherPatch = (path, body) => tcall('PATCH', path, body);
+export const teacherGet = path => tcall('GET', path);
+// 화면 모듈(과제, 투표, 퀴즈)에 넘기는 범용 호출: 교사는 구글 ID 토큰, 학생은 출입증 머리
+export const teacherCall = (method, path, body) => tcall(method, path, body);
 
 async function teacherToken(rid, lid) {
   return lid ? tcall('POST', `/lessons/${enc(lid)}/teacher-token`, {})   // { lid, token, until }
@@ -201,6 +218,26 @@ export function clearPass() {
 }
 const passHeaders = () => { const p = loadPass(); return p ? { 'X-Class-Pass': p.pass } : {}; };
 export const passValue = () => loadPass()?.pass || '';
+
+// ================= 초기 앱: 자료, 수업 순서, 진행, 질문(docs/MVP.md) =================
+const L = lid => `/lessons/${enc(lid)}`;
+export const createAsset = (lid, { name, pages, kind }) => tcall('POST', `${L(lid)}/assets`, { name, pages, kind });
+export const uploadPage = async (lid, assetId, n, blob, thumb) => requestBlob('PUT', `${L(lid)}/assets/${enc(assetId)}/pages/${n}${thumb ? '?thumb=1' : ''}`, { blob, headers: await teacherHeaders() });
+export const finishAsset = (lid, assetId) => tcall('POST', `${L(lid)}/assets/${enc(assetId)}/done`, {});
+export const planGet = lid => tcall('GET', `${L(lid)}/plan`);
+export const planEdit = (lid, op) => tcall('POST', `${L(lid)}/plan`, op);
+export const step = (lid, stepId, baseVer) => tcall('POST', `${L(lid)}/step`, { stepId, baseVer });
+export const draft = (lid, { kind, text, options }) => tcall('POST', `${L(lid)}/drafts`, { op: 'create', kind, question: text, options });
+export const drafts = lid => tcall('GET', `${L(lid)}/drafts`);
+export const pollTally = (lid, pid) => tcall('GET', `${L(lid)}/polls/${enc(pid)}/tally`);
+export const pollClose = (lid, pid) => tcall('POST', `${L(lid)}/polls/${enc(pid)}/close`, {});
+export const pollReveal = (lid, pid, picks = []) => tcall('POST', `${L(lid)}/polls/${enc(pid)}/reveal`, { picks });
+// 쪽 그림: 교사는 구글 토큰, 학생은 출입증. 주소를 남기지 않고 그때마다 서버가 권한을 본다(D-T03-2)
+export const pageBlob = async (lid, pageNo, { thumb = false } = {}) => requestBlob('GET', `${L(lid)}/pages/${pageNo}${thumb ? '?thumb=1' : ''}`, { headers: classCtx?.kind === 'teacher' ? await teacherHeaders() : passHeaders() });
+export const pageImage = async (lid, pageNo, opt) => URL.createObjectURL(await pageBlob(lid, pageNo, opt));
+export const studentCall = (method, path, body) => request(method, path, { body: body ?? (method === 'GET' ? undefined : {}), headers: passHeaders() });
+// 자동 퀴즈 문항 만들기(교사, Solar). 글은 교사 브라우저에서 뽑아 보낸다(설계서 7-6)
+export const quizGenerate = (rid, text, grade, kinds) => tcall('POST', `/rooms/${enc(rid)}/quiz/generate`, { text, grade, kinds });
 
 // 서버의 학생 토큰 응답을 펴서 쓰기 쉽게: { token(문자열, 수업 토큰이 있으면 그것), lid }
 function flatTokens(r) {
@@ -253,7 +290,6 @@ export async function classClaims() {
   if (!u) return {};
   try { return (await u.getIdTokenResult()).claims || {}; } catch { return {}; }
 }
-export const studentCall = (method, path, body) => request(method, path, { body, headers: passHeaders() });
 
 // ================= Firestore 구독 =================
 // 학생 화면이 수업 문서를 듣는다. 권한 문서가 바뀌어(퇴장, 수업 닫기) 읽기가 막히면 onDenied.
