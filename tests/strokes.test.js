@@ -225,3 +225,38 @@ test('동의 판 번호가 맞지 않는 교사는 판서를 쓰지 못한다(�
         assert.strictEqual((await s.call('POST', `/lessons/${LID}/strokes`, { student: ST3, body: { strokes: [pen()] } })).status, 201);
     } finally { s.close(); }
 });
+
+test('감사 3차 D1: 띄우기와 쪽 지우기는 같음 조건 하나로만 묻고, 세대 거르기와 시각 정렬은 코드에서 한다', async () => {
+    const s = await setup({ mode: 'mine' });
+    try {
+        // 복합 색인이 필요한 질의가 오면 실패하는 엄격한 query(운영 Firestore 처럼)
+        const orig = s.fb.query.bind(s.fb);
+        const seen = [];
+        s.fb.query = async (coll, opt = {}) => {
+            seen.push(opt);
+            const w = opt.where || [];
+            assert.ok(w.length <= 1, '같음 조건 하나를 넘는 질의: ' + JSON.stringify(opt));
+            assert.ok(!(opt.orderBy && w.length && opt.orderBy[0] !== w[0][0]), '조건과 다른 필드 정렬: ' + JSON.stringify(opt));
+            return orig(coll, opt);
+        };
+        const base = `class_lessons/${LID}/mine/${SID3}/strokes`;
+        // 지금 세대(0) 선 둘을 시각이 거꾸로 되게, 옛 세대 선 하나를 섞어 넣는다
+        s.fb.docs.set(`${base}/kbbbbbbbb`, { ...pen(), page: 1, epoch: 0, at: 2000, by: 'n3' });
+        s.fb.docs.set(`${base}/kaaaaaaaa`, { ...pen(), page: 1, epoch: 0, at: 1000, by: 'n3' });
+        s.fb.docs.set(`class_lessons/${LID}/mine/${SID3}/pages/p1`, { epoch: 0 });
+        s.fb.docs.set(`${base}/kcccccccc`, { ...pen(), page: 2, epoch: 0, at: 500, by: 'n3' });
+        let r = await s.call('POST', `/lessons/${LID}/show`, { teacher: 'u1', body: { sid: SID3, page: 1 } });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.count, 2, '다른 쪽 선은 빼고');
+        const shownAt = [...s.fb.docs.entries()].filter(([p]) => p.startsWith(`class_lessons/${LID}/shown/`)).map(([, d]) => d.at);
+        assert.deepStrictEqual(shownAt.sort((a, b) => a - b), [1000, 2000]);
+        // 학생이 자기 1쪽을 지우면 세대 1, 옛 세대(0) 1쪽 선만 지워지고 2쪽 선은 남는다
+        r = await s.call('POST', `/lessons/${LID}/pages/1/clear`, { student: ST3, body: {} });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.removed, 2);
+        assert.ok(!s.fb.docs.has(`${base}/kaaaaaaaa`) && !s.fb.docs.has(`${base}/kbbbbbbbb`));
+        assert.ok(s.fb.docs.has(`${base}/kcccccccc`));
+        // 세대 1 에서 다시 띄우면 옛 세대 선은 없다
+        r = await s.call('POST', `/lessons/${LID}/show`, { teacher: 'u1', body: { sid: SID3, page: 1 } });
+        assert.strictEqual(r.body.count, 0);
+        assert.ok(seen.length >= 3);
+    } finally { s.close(); }
+});

@@ -441,3 +441,29 @@ test('감사 2차 N6: /refresh 는 출입증 확인보다 횟수를 먼저 센�
         assert.ok(last.headers.get('retry-after'));
     } finally { s.close(); }
 });
+
+test('감사 3차 L4: 입장 중 번호 넘기기가 끼어도 새 학생 좌석에 앞 학생 별명이 남지 않는다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const room = await makeRoom(s, 'u1', 2);
+        const rid = room.room.rid;
+        // join 이 권한 문서를 처음 읽은 직후(좌석 쓰기 전)에 번호 넘기기를 끼운다(옛 코드는 여기서 앞 학생 별명을 새 학생 좌석에 썼다)
+        const origGet = s.fb.get.bind(s.fb);
+        let reads = 0, armed = true;
+        s.fb.get = async p => {
+            const v = await origGet(p);
+            if (armed && p === `class_rooms/${rid}/access/now` && ++reads === 1) {
+                armed = false;
+                const r = await s.call('POST', `/rooms/${rid}/seats/1/reassign`, { teacher: 'u1' });
+                assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+            }
+            return v;
+        };
+        const r = await s.call('POST', '/join', { body: { code: room.codes[0].code, nick: '앞학생' } });
+        assert.strictEqual(r.status, 409); assert.strictEqual(r.body.error, 'code_changed');
+        const seat = await origGet(`class_rooms/${rid}/seats/1`);
+        assert.ok(!seat || !seat.nick, '새 학생 좌석에 앞 학생 별명이 없어야 함: ' + JSON.stringify(seat));
+        assert.strictEqual(s.redis.keysLike(/^class:pt:/).length, 0, '물린 출입증은 남지 않음');
+    } finally { s.close(); }
+});

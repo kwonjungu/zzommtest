@@ -8,9 +8,14 @@ import { mountLesson } from './lesson.js';
 const MAX_STUDENTS = 30;   // 교사 1명당 학생 칸 합계(설계서 5-1)
 let me = null;             // { name, consentVer }
 let rooms = [];
+let openLesson = null;     // 지금 열린 수업 화면(mountLesson 이 돌려준 { cleanup })
+
+// 동의 화면으로 보냈는지(그 뒤 catch 가 다른 화면으로 덮지 않게, 감사 3차 L1)
+const isConsentErr = e => e && e.code === 'consent_required';
 
 // 동의서 판이 바뀌어 서버가 consent_required 를 주면 동의 단계로 돌린다(감사 2차 N3)
 api.setConsentHandler(() => {
+  if (openLesson) { try { openLesson.cleanup(); } catch { /* 이미 정리됨 */ } openLesson = null; }   // 수업 구독과 좌석표 타이머 정리(감사 3차 L1)
   try { api.classSignOut(); } catch { /* 이미 나감 */ }
   sessionStorage.removeItem('class_consent_pending');
   toast('동의서가 바뀌었어요. 다시 동의해 주세요.');
@@ -204,8 +209,11 @@ async function startLesson(room) {
       entered = await api.teacherEnterRoom(room.rid, lid);
       if (entered.review || entered.status === 'ended') throw new Error('새 수업을 열지 못했어요. 잠시 뒤 다시 해 주세요.');
     }
-    mountLesson({ role: 'teacher', room, lid, api, onExit: () => { room.liveLid = ''; api.classSignOut(); roomsView(); } });
-  } catch (e) { toast(errText(e)); roomsView(); }
+    openLesson = mountLesson({ role: 'teacher', room, lid, api, onExit: () => { openLesson = null; room.liveLid = ''; api.classSignOut(); roomsView(); } });
+  } catch (e) {
+    if (isConsentErr(e)) return;   // 처리기가 이미 동의 화면을 띄웠다. 반 목록으로 덮지 않는다(감사 3차 L1)
+    toast(errText(e)); roomsView();
+  }
 }
 
 async function leaveFlow() {

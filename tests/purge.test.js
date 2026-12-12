@@ -47,7 +47,8 @@ test('학년도 시작 계산(한국 시각 3월 1일)', () => {
 
 test('30일 지난 수업은 하위 모음과 mine/{sid} 까지 모두 지우고, 최근 수업과 반 자료와 쭘은 남긴다', async () => {
     const { fb, redis, now } = setup();
-    await redis.set(K.strokes(LID, 'shared'), 5); await redis.set(K.strokes(LID, S1), 2); await redis.set(K.strokes(LID, S_OLD), 2);
+    // 판서 장부는 lib/strokes.js ledger 와 같은 count, person 두 해시(감사 3차 L2)
+    await redis.hset(K.strokes(LID, 'count'), { all: 12, 'shared/p1': 5 }); await redis.hset(K.strokes(LID, 'person'), { 'shared/p1#0|n1': 3 });
     await redis.set('zz:code:mabcdefabcdef', 'keep');
     const P = createPurge({ fb, redis, now });
     const out = await P.run({ budgetMs: 60000 });
@@ -55,8 +56,8 @@ test('30일 지난 수업은 하위 모음과 mine/{sid} 까지 모두 지우고
     assert.ok(fb.docs.has(`class_lessons/${LID_NEW}`) && fb.docs.has(`class_lessons/${LID_NEW}/strokes/x1aaaaaaa`));
     assert.ok(fb.docs.has(`class_rooms/${RID}/tasks/t1abcdefg/subs/${S1}`), '그림 과제 제출 사본은 학년도 끝까지 남는다');
     assert.strictEqual(under(fb, 'zzoom_meetings').length, 2);
-    assert.strictEqual(await redis.get(K.strokes(LID, 'shared')), null);
-    assert.strictEqual(await redis.get(K.strokes(LID, S_OLD)), null, '옛 sid 장부도 지움');
+    assert.deepStrictEqual((await redis.hgetall(K.strokes(LID, 'count'))) || {}, {}, '판서 장부 count 지움(L2)');
+    assert.deepStrictEqual((await redis.hgetall(K.strokes(LID, 'person'))) || {}, {}, '판서 장부 person 지움(L2)');
     assert.strictEqual(await redis.get('zz:code:mabcdefabcdef'), 'keep');
     assert.strictEqual(out.lessonsQueued, 1); assert.strictEqual(out.left, 0);
     assert.strictEqual(await redis.get(stageKey(LID)), null);
@@ -127,4 +128,24 @@ test('class_ 밖 경로는 지우기를 거절한다', async () => {
     await assert.rejects(() => P.purgeLesson('../zzoom_meetings/x', now() + 1000), /class_ 밖/);
     await assert.rejects(() => P.purgeRoom('mabcdefabcdef', now() + 1000), /class_ 밖/);
     assert.strictEqual(fb.docs.has('zzoom_meetings/mabcdefabcdef'), true);
+});
+
+test('감사 3차 L3: 마지막 로그인 뒤 1년 지난 교사는 반과 동의 기록과 인증 기록을 지우고, 최근 교사는 남긴다', async () => {
+    const { fb, redis, now } = setup();
+    const t = now();
+    const OLD = 'uidold0001', NEW = 'uidnew0001', R_OLD = 'roldroldrold1';
+    await fb.set(`class_teachers/${OLD}`, { name: '옛', consentVer: 1, lastLoginAt: t - 400 * 86400000 });
+    await fb.set(`class_teachers/${NEW}`, { name: '새', consentVer: 1, lastLoginAt: t - 10 * 86400000 });
+    await fb.set(`class_rooms/${R_OLD}`, { name: '옛 반', owner: OLD, seats: 2, createdAt: t - 10 * 86400000 });
+    await fb.set(`class_rooms/${R_OLD}/access/now`, { liveLid: '', seats: { 1: { ver: 1, sid: 'saaaaaaaaaaaa' } } });
+    await fb.set(`class_rooms/${R_OLD}/seats/1`, { nick: '하나' });
+    await redis.hset(K.roomCodes(R_OLD), { 1: 'abc' }); await redis.set(K.code('abc'), JSON.stringify({ rid: R_OLD, no: 1 }));
+    const out = await createPurge({ fb, redis, now }).run({ budgetMs: 60000 });
+    assert.strictEqual(out.teachersRemoved, 1);
+    assert.strictEqual(fb.docs.has(`class_teachers/${OLD}`), false);
+    assert.strictEqual(fb.docs.has(`class_teachers/${NEW}`), true);
+    assert.ok((fb.calls.authDeleted || []).includes(OLD), '인증 기록 삭제');
+    assert.ok(!(fb.calls.authDeleted || []).includes(NEW));
+    assert.strictEqual(await redis.get(K.code('abc')), null, '학생 코드 색인 지움');
+    assert.deepStrictEqual(under(fb, `class_rooms/${R_OLD}`), [], '반과 하위 모음은 같은 실행의 대기열 처리가 지움');
 });

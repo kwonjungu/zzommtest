@@ -5,7 +5,7 @@ import * as api from './api.js';
 import { mountLesson } from './lesson.js';
 
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // 서버 lib/shared/util.js CODE_ABC 와 같게(0 O 1 I L 없음)
-const WAIT_POLL_MS = 15000;                       // 수업이 열리기를 기다릴 때 다시 묻는 간격
+const WAIT_POLL_MS = 30000;                       // 수업이 열리기를 기다릴 때 다시 묻는 간격(감사 3차 L5: 15초는 서명 낭비)
 let waitTimer = null;
 let inLid = '';   // 지금 붙어 있는 수업(같은 수업에 두 번 붙지 않게)
 
@@ -96,12 +96,23 @@ function waitView() {
     h('p', { class: 'big-note' }, '선생님이 수업을 열면 바로 시작돼요.'),
     h('p', { class: 'muted' }, `${p?.no || ''}번으로 들어왔어요.`),
     h('button', { class: 'btn-plain', type: 'button', onclick: leave }, '나가기')), { kid: true });
-  waitTimer = setInterval(async () => {
+  let asking = false;
+  const ask = async () => {
+    if (asking || document.hidden) return;   // 화면이 안 보이면 묻지 않는다(분당 10회 제한과 서명 비용)
+    asking = true;
     try { const r = await api.refresh(); if (r.lid) enterLesson(r.lid); }
     catch (e) { if (api.isKicked(e)) handleOut(e); }
-  }, WAIT_POLL_MS);
+    finally { asking = false; }
+  };
+  waitTimer = setInterval(ask, WAIT_POLL_MS);
+  waitVis = () => { if (!document.hidden) ask(); };   // 다시 보이면 기다리지 않고 한 번 묻는다
+  document.addEventListener('visibilitychange', waitVis);
 }
-function stopWait() { clearInterval(waitTimer); waitTimer = null; }
+let waitVis = null;
+function stopWait() {
+  clearInterval(waitTimer); waitTimer = null;
+  if (waitVis) { document.removeEventListener('visibilitychange', waitVis); waitVis = null; }
+}
 
 async function enterLesson(lid) {
   if (lid && lid === inLid) return;
