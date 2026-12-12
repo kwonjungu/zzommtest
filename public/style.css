@@ -1,0 +1,132 @@
+/* 쭘 수업 화면 — AIroom DESIGN.md 토큰을 설계서 11-1 대로 옮김.
+   강조색은 Action Blue 하나(누르는 것에만), 그림자와 그러데이션 없음, 모서리 8px / 18px / 알약 세 가지만,
+   굵기 400 과 600 만, 누르면 0.95배. 학생 화면은 본문 20px, 단추 56px 이상. */
+:root {
+  --blue: #0066cc;
+  --blue-focus: #0071e3;
+  --ink: #1d1d1f;
+  --ink-80: #333333;
+  --ink-48: #7a7a7a;
+  --hair: #e0e0e0;
+  --soft: #f0f0f0;
+  --parch: #f5f5f7;
+  --white: #ffffff;
+  --alert: #E5484D;   /* 좌석표 붉은 점, 판서 빨강과 같은 값. 단추 색으로 쓰지 않는다 */
+  --r-sm: 8px;
+  --r-lg: 18px;
+  --r-pill: 9999px;
+  --font: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--font); color: var(--ink); background: var(--white);
+  font-size: 17px; line-height: 1.47; font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { font-weight: 600; margin: 0 0 12px; letter-spacing: -0.01em; }
+h1 { font-size: 34px; line-height: 1.2; }
+h2 { font-size: 24px; line-height: 1.25; }
+h3 { font-size: 19px; }
+p { margin: 0 0 12px; }
+a { color: var(--blue); }
+.muted { color: var(--ink-48); }
+.small { font-size: 14px; }
+
+.topbar {
+  position: sticky; top: 0; z-index: 10; height: 52px; padding: 0 20px;
+  display: flex; align-items: center; justify-content: space-between;
+  background: var(--white); border-bottom: 1px solid var(--hair);
+}
+.brand { color: var(--ink); text-decoration: none; font-weight: 600; font-size: 19px; }
+.topbar-right { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+
+.view { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; }
+.view.wide { max-width: none; padding: 0; }
+.section { padding: 28px 0; }
+.band { background: var(--parch); border-radius: var(--r-lg); padding: 24px; }
+
+/* 단추: 주 단추는 파란 알약, 보조는 테두리 알약, 도구는 8px 사각 */
+button, .btn {
+  font: inherit; cursor: pointer; border: 0; text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; transition: transform .08s ease;
+}
+button:active, .btn:active { transform: scale(0.95); }
+button:focus-visible, .btn:focus-visible, input:focus-visible { outline: 2px solid var(--blue-focus); outline-offset: 2px; }
+button:disabled { cursor: not-allowed; opacity: .4; transform: none; }
+.btn-primary { background: var(--blue); color: var(--white); border-radius: var(--r-pill); padding: 11px 22px; }
+.btn-ghost { background: transparent; color: var(--blue); border: 1px solid var(--blue); border-radius: var(--r-pill); padding: 10px 21px; }
+.btn-plain { background: var(--parch); color: var(--ink); border-radius: var(--r-sm); padding: 8px 15px; }
+.btn-link { background: none; color: var(--blue); padding: 0 4px; min-height: 0; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+
+input[type=text], input[type=number] {
+  font: inherit; color: var(--ink); background: var(--white);
+  border: 1px solid var(--hair); border-radius: var(--r-sm); padding: 10px 14px; min-height: 44px;
+}
+label { font-weight: 600; font-size: 15px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 17px; }
+.check input { width: 22px; height: 22px; margin-top: 3px; }
+
+.card { background: var(--white); border: 1px solid var(--hair); border-radius: var(--r-lg); padding: 20px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+
+table.plain { border-collapse: collapse; width: 100%; font-size: 15px; }
+table.plain th, table.plain td { border-top: 1px solid var(--hair); padding: 10px 8px; text-align: left; vertical-align: top; }
+table.plain th { font-weight: 600; width: 28%; background: var(--parch); }
+
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50;
+  background: var(--ink); color: var(--white); padding: 12px 20px; border-radius: var(--r-pill); font-size: 15px; max-width: 90vw;
+}
+
+/* 첫 화면 갈림길 */
+.choose { display: grid; gap: 20px; grid-template-columns: 1fr 1fr; margin-top: 24px; }
+.choose .card { display: flex; flex-direction: column; gap: 12px; padding: 28px; }
+@media (max-width: 640px) { .choose { grid-template-columns: 1fr; } }
+
+/* 학생 화면: 저학년용 크게 */
+.kid { font-size: 20px; }
+.kid h1 { font-size: 34px; }
+.kid .btn-primary, .kid .btn-ghost, .kid .btn-plain { min-height: 56px; font-size: 20px; padding: 14px 28px; }
+.code-input {
+  font: inherit; font-size: 34px; letter-spacing: 0.12em; text-align: center; text-transform: uppercase;
+  width: 100%; max-width: 420px; min-height: 72px; border: 2px solid var(--hair); border-radius: var(--r-lg); padding: 8px 16px;
+}
+.code-input:focus { border-color: var(--blue); outline: none; }
+.nick-input { font-size: 24px; min-height: 60px; max-width: 420px; width: 100%; }
+.center { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.big-note { font-size: 24px; font-weight: 600; }
+
+/* 수업 화면 틀: 위 통제 단추, 가운데 판서, 오른쪽 좌석표(교사) / 아래 손들기(학생) */
+.lesson { display: grid; grid-template-rows: auto 1fr; height: calc(100vh - 52px); }
+.lesson-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--hair); background: var(--white); }
+.lesson-body { display: grid; grid-template-columns: 1fr 320px; min-height: 0; }
+.lesson-body.student { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+.board { position: relative; background: var(--parch); min-height: 0; overflow: hidden; }
+.side { border-left: 1px solid var(--hair); overflow: auto; padding: 12px; background: var(--white); }
+.student-bar { display: flex; gap: 12px; justify-content: center; padding: 12px; border-top: 1px solid var(--hair); background: var(--white); }
+.placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-48); text-align: center; padding: 24px; }
+.toggle[aria-pressed="true"] { background: var(--ink); color: var(--white); }
+.overlay { position: fixed; inset: 0; z-index: 40; background: rgba(255,255,255,.96); display: flex; align-items: center; justify-content: center; }
+@media (max-width: 900px) { .lesson-body { grid-template-columns: 1fr; grid-template-rows: 1fr 260px; } .side { border-left: 0; border-top: 1px solid var(--hair); } }
+
+/* 코드 카드 인쇄: A4 한 장에 카드 8장(2열 4줄) */
+.cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.code-card { border: 1px dashed var(--ink-48); border-radius: var(--r-lg); padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; break-inside: avoid; }
+.code-card .no { font-size: 15px; color: var(--ink-80); }
+.code-card .code { font-size: 28px; font-weight: 600; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.code-card .qr svg { width: 96px; height: 96px; display: block; }
+.code-card .how { grid-column: 1 / -1; font-size: 12px; color: var(--ink-48); }
+.print-only { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  .topbar, .no-print, .toast { display: none !important; }
+  .print-only { display: block; }
+  .view { padding: 0; max-width: none; }
+  .cards { gap: 8mm; }
+  .code-card { height: 62mm; }
+}

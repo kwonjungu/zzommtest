@@ -1,0 +1,167 @@
+// 학생 화면: 개인 코드 입장(4자리씩 끊어 표시, 붙여넣기 허용) → 처음 한 번 별명 → 수업 기다리기 또는 수업 화면.
+// 막힌 코드는 풀리는 시각, 내보내지면 내보내짐 화면. 공용 기기가 기본이라 출입증은 탭을 닫으면 사라진다(api.js).
+import { h, show, toast, topRight, kstText, errText } from './ui.js';
+import * as api from './api.js';
+import { mountLesson } from './lesson.js';
+
+const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // 서버 lib/shared/util.js CODE_ABC 와 같게(0 O 1 I L 없음)
+const WAIT_POLL_MS = 15000;                       // 수업이 열리기를 기다릴 때 다시 묻는 간격
+let waitTimer = null;
+let inLid = '';   // 지금 붙어 있는 수업(같은 수업에 두 번 붙지 않게)
+
+const clean = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const fmt = s => (s.length > 4 ? s.slice(0, 4) + '-' + s.slice(4) : s);
+
+export async function startStudent({ code = '', resume = false } = {}) {
+  topRight();
+  if (resume) return resumeFlow();
+  codeView(code);
+  if (clean(code).length === 8) submitCode(clean(code));
+}
+
+function codeView(prefill = '', msg = '') {
+  stopWait();
+  const inp = h('input', { class: 'code-input', type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'characters',
+    spellcheck: 'false', maxlength: '9', placeholder: 'ABCD-EFGH', 'aria-label': '내 코드 8자리' });
+  const note = h('p', { class: 'muted', role: 'alert' }, msg);
+  const go = h('button', { class: 'btn-primary', type: 'button', disabled: true }, '들어가기');
+  const set = v => {
+    const c = clean(v).slice(0, 8);
+    const bad = [...c].find(ch => !ABC.includes(ch));
+    inp.value = fmt(c);
+    go.disabled = c.length !== 8 || !!bad;
+    note.textContent = bad ? `'${bad}' 는 코드에 없는 글자예요. 카드를 다시 봐 주세요(숫자 0, 1 과 영어 O, I, L 은 쓰지 않아요).` : (c.length && c.length < 8 ? `${8 - c.length}자리 더 넣어 주세요.` : msg);
+  };
+  inp.addEventListener('input', () => set(inp.value));
+  inp.addEventListener('paste', e => { e.preventDefault(); set((e.clipboardData || window.clipboardData).getData('text')); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !go.disabled) go.click(); });
+  go.addEventListener('click', () => submitCode(clean(inp.value)));
+  show(h('section', { class: 'section center' },
+    h('h1', {}, '내 코드를 넣어요'),
+    h('p', {}, '선생님이 나눠 준 카드의 코드 8자리를 넣거나 QR을 찍어요.'),
+    inp, go, note,
+    h('button', { class: 'btn-link', type: 'button', onclick: () => { location.href = '/'; } }, '처음으로')), { kid: true });
+  set(prefill);
+  inp.focus();
+}
+
+async function submitCode(code, nick) {
+  show(h('section', { class: 'section center' }, h('p', { class: 'big-note' }, '들어가는 중…')), { kid: true });
+  try {
+    const r = await api.join(code, nick);
+    if (r.lid) return enterLesson(r.lid);
+    return waitView();
+  } catch (e) {
+    if (e.code === 'nick_required') return nickView(code);
+    if (e.code === 'blocked') return blockedView(e.extra.blockedUntil);
+    if (e.code === 'bad_code' || e.status === 404 || e.status === 400) return codeView('', '코드가 맞지 않아요. 카드를 다시 확인해요.');
+    if (e.status === 429) return codeView(code, '잠시 뒤에 다시 눌러 주세요.');
+    return codeView(code, errText(e));
+  }
+}
+
+function nickView(code) {
+  const inp = h('input', { class: 'nick-input', type: 'text', maxlength: '10', placeholder: '예: 별빛', 'aria-label': '별명' });
+  const go = h('button', { class: 'btn-primary', type: 'button' }, '좋아요');
+  const run = () => {
+    const n = inp.value.trim();
+    if (!n) { toast('별명을 적어 주세요.'); return inp.focus(); }
+    submitCode(code, n);
+  };
+  go.addEventListener('click', run);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  show(h('section', { class: 'section center' },
+    h('h1', {}, '별명을 지어요'),
+    h('p', {}, '친구들에게 보일 별명이에요. 진짜 이름은 쓰지 않아요.'),
+    inp, go), { kid: true });
+  inp.focus();
+}
+
+async function resumeFlow() {
+  show(h('section', { class: 'section center' }, h('p', { class: 'big-note' }, '다시 들어가는 중…')), { kid: true });
+  try {
+    const r = await api.studentResume(lid => { if (lid) enterLesson(lid); });
+    if (!r) return codeView();
+    if (r.lid) return enterLesson(r.lid);
+    return waitView();
+  } catch (e) { return handleOut(e); }
+}
+
+function waitView() {
+  stopWait();
+  const p = api.loadPass();
+  show(h('section', { class: 'section center' },
+    h('h1', {}, `${p?.nick || ''} 어서 와요`),
+    h('p', { class: 'big-note' }, '선생님이 수업을 열면 바로 시작돼요.'),
+    h('p', { class: 'muted' }, `${p?.no || ''}번으로 들어왔어요.`),
+    h('button', { class: 'btn-plain', type: 'button', onclick: leave }, '나가기')), { kid: true });
+  waitTimer = setInterval(async () => {
+    try { const r = await api.refresh(); if (r.lid) enterLesson(r.lid); }
+    catch (e) { if (api.isKicked(e)) handleOut(e); }
+  }, WAIT_POLL_MS);
+}
+function stopWait() { clearInterval(waitTimer); waitTimer = null; }
+
+async function enterLesson(lid) {
+  if (lid && lid === inLid) return;
+  stopWait();
+  const p = api.loadPass();
+  if (!p) return codeView();
+  try { const r = await api.refresh(); if (!r.lid) return waitView(); lid = r.lid; } catch (e) { return handleOut(e); }
+  inLid = lid;
+  mountLesson({
+    role: 'student', room: { rid: p.rid, name: '' }, lid, no: p.no, api,
+    onExit: async reason => {
+      inLid = '';
+      if (!reason) return leave();
+      if (reason === 'ended') return endedView();
+      // 읽기가 막힘: 내보내졌는지, 수업이 닫혔는지 서버에 물어 가른다
+      try { const r = await api.refresh(); return r.lid && r.lid !== lid ? enterLesson(r.lid) : endedView(); }
+      catch (e) { return handleOut(e); }
+    }
+  });
+}
+
+function endedView() {
+  show(h('section', { class: 'section center' },
+    h('h1', {}, '수업이 끝났어요'),
+    h('p', {}, '수고했어요!'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn-primary', type: 'button', onclick: waitView }, '다음 수업 기다리기'),
+      h('button', { class: 'btn-plain', type: 'button', onclick: leave }, '나가기'))), { kid: true });
+}
+
+function handleOut(e) {
+  if (api.isKicked(e)) {
+    api.clearPass(); api.classSignOut();
+    if (e.code === 'blocked' || e.extra?.blockedUntil) return blockedView(e.extra.blockedUntil, true);
+    return kickedView();
+  }
+  show(h('section', { class: 'section center' },
+    h('h1', {}, '연결이 잠깐 끊겼어요'), h('p', { class: 'muted' }, errText(e)),
+    h('button', { class: 'btn-primary', type: 'button', onclick: resumeFlow }, '다시 들어가기')), { kid: true });
+}
+
+function kickedView() {
+  stopWait();
+  show(h('section', { class: 'section center' },
+    h('h1', {}, '선생님이 수업에서 내보냈어요'),
+    h('p', {}, '궁금한 점은 선생님께 여쭤 보세요.'),
+    h('button', { class: 'btn-plain', type: 'button', onclick: () => { location.href = '/'; } }, '처음으로')), { kid: true });
+}
+
+function blockedView(until, kicked = false) {
+  stopWait();
+  show(h('section', { class: 'section center' },
+    h('h1', {}, kicked ? '선생님이 수업에서 내보냈어요' : '지금은 들어올 수 없어요'),
+    h('p', { class: 'big-note' }, until ? `${kstText(until)}부터 다시 들어올 수 있어요.` : '24시간 동안 들어올 수 없어요.'),
+    h('p', { class: 'muted' }, '궁금한 점은 선생님께 여쭤 보세요.'),
+    h('button', { class: 'btn-plain', type: 'button', onclick: () => { location.href = '/'; } }, '처음으로')), { kid: true });
+}
+
+async function leave() {
+  stopWait();
+  api.clearPass();
+  await api.classSignOut();
+  location.href = '/';
+}

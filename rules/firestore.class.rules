@@ -1,0 +1,104 @@
+    // ─── 쭘 수업(class_) — zzoom-class 저장소 rules/firestore.class.rules ───
+    // 이 블록은 rules/merge.js 가 AIroom firestore.zzoom.rules 의 documents 안, 쭘 블록 뒤에 넣는다. 쭘 블록은 건드리지 않는다.
+    // 쓰기는 모두 서버(Admin SDK, 규칙 우회)만 한다. 브라우저는 맞춤 토큰 클레임으로 읽기만 한다.
+    // 클레임(lib/shared/tokens.js): cl==1, role('teacher'|'student'), rid, until(ms), 학생은 no, sid, ver, 수업 토큰은 lid.
+    // 학생의 모든 읽기는 권한 문서 class_rooms/{rid}/access/now 를 get() 한 번으로 견준다(설계서 5-3, 어드바이저 D-02-1):
+    //   좌석 ver 와 sid 가 토큰과 같아야 하고(퇴장, 코드 새로 뽑기, 번호 넘기기 바로 막힘),
+    //   수업 자료는 liveLid 가 경로의 lid 와 같아야 한다(손으로 닫으면 바로 막힘, 자동 닫기는 토큰 until).
+    // 같은 요청 안에서 acc() 를 여러 번 불러도 같은 문서라 읽기 1건만 과금된다.
+    match /class_rooms/{rid} {
+      function clTok() { return request.auth.token; }
+      function clBase() {
+        return request.auth != null
+          && clTok().get('cl', 0) == 1
+          && clTok().get('rid', '') == rid
+          && clTok().get('until', 0) is number
+          && request.time.toMillis() < clTok().get('until', 0);
+      }
+      function clAcc() { return get(/databases/$(database)/documents/class_rooms/$(rid)/access/now).data; }
+      function clSeat() { return clAcc().get('seats', {}).get(string(clTok().get('no', 0)), {}); }
+      // 교사: 반 주인 확인은 서버가 토큰을 줄 때 했다
+      function clTeacher() { return clBase() && clTok().get('role', '') == 'teacher'; }
+      function clStudent() {
+        return clBase() && clTok().get('role', '') == 'student'
+          && clSeat().get('ver', -1) == clTok().get('ver', -2)
+          && clSeat().get('sid', '#') == clTok().get('sid', '');
+      }
+      function clMe(sid) { return clStudent() && sid == clTok().get('sid', ''); }
+
+      allow get: if clTeacher() || clStudent();
+      allow list, write: if false;
+
+      match /access/{d} { allow read, write: if false; }   // 서버만. 규칙의 get() 은 이 규칙과 상관없이 읽힌다
+      match /seats/{no} { allow read: if clTeacher() || (clStudent() && no == string(clTok().get('no', 0))); allow write: if false; }
+      match /notices/{id} {
+        allow read: if clTeacher() || clStudent();
+        allow write: if false;
+        match /reads/{sid} { allow read: if clTeacher(); allow write: if false; }
+      }
+      match /tasks/{tid} {
+        allow read: if clTeacher() || clStudent();
+        allow write: if false;
+        match /subs/{sid} { allow read: if clTeacher() || clMe(sid); allow write: if false; }
+      }
+      match /dm/{sid} {
+        allow read: if clTeacher() || clMe(sid);
+        allow write: if false;
+        match /msgs/{id} { allow read: if clTeacher() || clMe(sid); allow write: if false; }
+      }
+      // 자동 퀴즈(설계서 7-6): 원본은 교사만, 배포 회차는 반 학생, 학생 결과는 자기 sid 만. 정답은 Redis 에만 있다
+      match /quizzes/{qid} {
+        allow read: if clTeacher();
+        allow write: if false;
+        match /runs/{runId} {
+          allow read: if clTeacher() || clStudent();
+          allow write: if false;
+          match /students/{sid} { allow read: if clTeacher() || clMe(sid); allow write: if false; }
+        }
+      }
+    }
+
+    match /class_lessons/{lid} {
+      function clLTok() { return request.auth.token; }
+      // 수업 토큰만(lid 클레임이 이 수업). 반 id 는 토큰의 rid 를 쓴다 — 서버가 발급 때 lid 가 그 반의 수업인지 확인했다
+      function clLBase() {
+        return request.auth != null
+          && clLTok().get('cl', 0) == 1
+          && clLTok().get('lid', '') == lid
+          && clLTok().get('until', 0) is number
+          && request.time.toMillis() < clLTok().get('until', 0);
+      }
+      function clLAcc() { return get(/databases/$(database)/documents/class_rooms/$(clLTok().get('rid', '-'))/access/now).data; }
+      function clLSeat() { return clLAcc().get('seats', {}).get(string(clLTok().get('no', 0)), {}); }
+      // 교사는 끝난 수업도 돌아볼 수 있다(토큰이 있으면)
+      function clLTeacher() { return clLBase() && clLTok().get('role', '') == 'teacher'; }
+      function clLStudent() {
+        return clLBase() && clLTok().get('role', '') == 'student'
+          && clLAcc().get('liveLid', '') == lid
+          && clLSeat().get('ver', -1) == clLTok().get('ver', -2)
+          && clLSeat().get('sid', '#') == clLTok().get('sid', '');
+      }
+      function clLMe(sid) { return clLStudent() && sid == clLTok().get('sid', ''); }
+
+      allow get: if (clLTeacher() || clLStudent()) && resource.data.rid == clLTok().get('rid', '');
+      allow list, write: if false;
+
+      match /{sub}/{id} {
+        allow read: if sub in ['strokes', 'shown', 'chat', 'polls', 'pages', 'quiz'] && (clLTeacher() || clLStudent());
+        allow write: if false;
+      }
+      match /people/{no} { allow read: if clLTeacher(); allow write: if false; }
+      match /hands/{sid} { allow read: if clLTeacher() || clLMe(sid); allow write: if false; }
+      match /mine/{sid} {
+        allow read: if clLTeacher() || clLMe(sid);
+        allow write: if false;
+        match /strokes/{id} { allow read: if clLTeacher() || clLMe(sid); allow write: if false; }
+      }
+    }
+
+    // 교사 기록: 구글 로그인 세션(기본 앱)으로 자기 것만 읽는다. 맞춤 토큰(cl)으로는 못 읽는다
+    match /class_teachers/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com';
+      allow list, write: if false;
+    }

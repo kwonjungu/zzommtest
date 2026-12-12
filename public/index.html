@@ -2,20 +2,23 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>쭘 수업</title>
-<style>
-  body { margin: 0; font-family: Pretendard, system-ui, -apple-system, sans-serif; color: #1d1d1f; background: #f5f5f7;
-         display: grid; place-items: center; min-height: 100vh; }
-  main { text-align: center; }
-  h1 { font-size: 40px; font-weight: 600; margin: 0 0 8px; }
-  p { font-size: 17px; line-height: 1.47; color: #7a7a7a; margin: 0; }
-</style>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="/style.css">
+<!-- QR 그리기: qrcode-generator 1.4.4, MIT, Kazuhiko Arase (public/vendor/qrcode-generator-1.4.4/LICENSE) -->
+<script src="/vendor/qrcode-generator-1.4.4/qrcode.js" defer></script>
+<script type="module" src="/app.js"></script>
 </head>
 <body>
-<main>
-  <h1>쭘 수업</h1>
-  <p>준비 중입니다.</p>
+<header class="topbar" id="topbar">
+  <a class="brand" href="/" aria-label="쭘 수업 첫 화면">쭘 수업</a>
+  <div class="topbar-right" id="topbar-right"></div>
+</header>
+<main id="view" class="view" aria-live="polite">
+  <noscript>이 화면은 자바스크립트가 켜져 있어야 동작합니다.</noscript>
 </main>
+<div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
