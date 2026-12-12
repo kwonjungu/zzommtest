@@ -71,4 +71,4 @@ lib/zzoom/routes.js, public/zzoom/api.js, firestore.rules 와 견줘 고친 것:
 - Vercel 에서 API 전체가 not_ready 였던 원인 두 가지(변수 require, ES 모듈 require)를 고쳤다. 같은 날 저녁 운영 주소에 새로 배포했다.
 - plan, assets, drafts Firestore 규칙은 아직 게시하지 않았다(화면은 서버를 거쳐 읽으므로 없어도 돈다).
 - 남은 것: 실제 구글 로그인으로 한 바퀴, 실제 Storage 올리기 확인, 그 뒤 촘촘한 감사.
-- 문서 여러 개: 교사 화면에 문서 탭과 쪽 바로 가기, 여러 파일 한꺼번에 고르기, 문서 통째로 빼기(plan op remove_asset). 문서마다 보던 쪽을 기억한다(sessionStorage). 운영 주소에는 아직 안 올림.
+- 문서 여러 개: 교사 화면에 문서 탭과 쪽 바로 가기, 여러 파일 한꺼번에 고르기, 문서 통째로 빼기(plan op remove_asset). 문서마다 보던 쪽을 기억한다(sessionStorage). 2026-12-12 운영 주소에 올림.
