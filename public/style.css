@@ -243,9 +243,12 @@ table.seats-table td.actions, table.seats-table td.row { display: flex; flex-wra
 /* 판서 영역(lesson.js 가 쓴다): 위 도구 막대, 아래 흰 종이 */
 .board-col { display: flex; flex-direction: column; height: 100%; }
 .board-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--white); }
-.board-wrap { padding: var(--sp-3); overflow: auto; height: 100%; }
-.board-canvas { display: block; width: 100%; background: var(--white); touch-action: none; }
+.board-wrap { padding: var(--sp-2); overflow: hidden; flex: 1 1 0; min-height: 0; container-type: size; }
+.board-canvas { display: block; margin: 0 auto; width: min(100cqw, calc(100cqh / var(--ar, .75))); background: var(--white); touch-action: none; }
 .tool { min-height: var(--tap); min-width: var(--tap); }
+.tool-more { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.tool-more[hidden] { display: none; }
+.toggle[aria-expanded="true"], .tool[aria-expanded="true"] { outline: 2px solid var(--ink); outline-offset: -2px; }
 .tool-swatch { font-size: 22px; line-height: 1; }   /* 색은 판서 팔레트 데이터라 style 의 color 로만 준다 */
 .tool-sep { width: 1px; align-self: stretch; background: var(--hair); margin: 0 var(--sp-1); }
 
@@ -432,3 +435,16 @@ table.seats-table td.actions, table.seats-table td.row { display: flex; flex-wra
 .mu-mask::backdrop { background: var(--scrim); }
 .mu-mask-wrap { overflow: auto; max-height: 72vh; }
 .mu-mask-canvas { display: block; max-width: 100%; touch-action: none; cursor: crosshair; }
+
+/* 질문 만들기 칸: 세로 묶음 안에서는 늘어나지 않게 */
+.field .poll-input { flex: none; width: 100%; min-height: 48px; font-size: var(--fs-body); }
+.run-panel .field { margin-top: 10px; }
+/* 좁은 화면: 도구는 한 줄로 옆으로 밀어 쓰고, 막대는 얇게 해 자료를 크게 */
+@media (max-width: 833px) {
+  .board-tools { flex-wrap: nowrap; overflow-x: auto; }
+  .board-tools .tool, .kid .board-tools .btn-plain { flex: none; min-height: 48px; padding: 6px 14px; }
+  .tool-more { flex-wrap: nowrap; width: auto; }
+  .lesson-bar { flex-wrap: nowrap; padding: 6px 12px; }
+  .lesson-bar .btn-plain { white-space: nowrap; }
+  .student-bar { padding: 8px; }
+}

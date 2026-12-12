@@ -16,13 +16,15 @@ const PENDING_MAX = 400;           // 끊긴 동안 모아 둘 선 수 상한(�
 export const BACKOFF_MAX = 10000;  // 재시도 물러남 상한(ms). 0.35초에서 두 배씩(감사 F-7: 503 동안 30명이 초당 86번 부르던 것)
 
 // ---- 보내기 대기열(DOM 없음, 시험 가능) ----
-// 획마다 그린 순간의 공개 범위(scope: 'shared' | 'mine')를 기록하고(D-T01-3), 한 묶음에는 같은 범위의 획만 담는다.
+// 획마다 그린 순간의 공개 범위(scope: 'shared' | 'mine')를 기록하고(D-T01-3), 한 묶음에는 범위와 쪽과 세대가 같은 획만 담는다.
 // 쪽과 세대는 획 자체(s.page, s.epoch)에 그린 순간 값으로 이미 들어 있다. 보내는 쪽(send)은 묶음의 범위를 meta 로 받는다.
 export function takeBatch(queue, max = BATCH_MAX) {
     if (!queue.length) return [];
-    const scope = queue[0].scope;
+    // 쪽과 세대가 다른 획도 섞지 않는다. 서버는 묶음째 거절하므로(409 wrong_page, stale_epoch) 섞이면 앞 쪽의 늦은 획 때문에 새 쪽의 멀쩡한 획까지 버려진다
+    const { scope, s } = queue[0];
+    const same = q => q.scope === scope && q.s?.page === s?.page && q.s?.epoch === s?.epoch;
     const out = [];
-    for (const q of queue) { if (q.scope !== scope || out.length >= max) break; out.push(q); }
+    for (const q of queue) { if (!same(q) || out.length >= max) break; out.push(q); }
     return out;
 }
 export function createSendQueue({ send, onSent = () => {}, onDrop = () => {}, onError = () => {}, schedule = (fn, ms) => setTimeout(fn, ms), cancel = t => clearTimeout(t), isOnline = () => true, gap = SEND_GAP, max = PENDING_MAX, backoffMax = BACKOFF_MAX }) {
@@ -37,6 +39,8 @@ export function createSendQueue({ send, onSent = () => {}, onDrop = () => {}, on
         if (!timer && !sending) timer = schedule(flush, delay());
     }
     async function flush() {
+        // online 사건처럼 밖에서 바로 부를 때 걸려 있던 예약을 지운다. 남겨 두면 예약 줄이 둘로 늘어 물러남 간격보다 자주 부른다(F-7)
+        if (timer) cancel(timer);
         timer = null;
         if (sending || !queue.length || destroyed) return;
         if (!isOnline()) return;   // online 사건에서 다시

@@ -112,6 +112,17 @@ async function canRead(tok, p, { list = false } = {}) {
     throw new Error(`예상 밖 응답 ${r.status} ${p}: ${(await r.text()).slice(0, 200)}`);
 }
 
+// 클라이언트 쓰기(만들기와 고치기 PATCH, 지우기 DELETE). 막혔으면 true. 허용되면 false
+async function writeDenied(tok, p) {
+    const headers = { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' };
+    const res = [
+        await fetch(`${base()}/${p}`, { method: 'PATCH', headers, body: JSON.stringify({ fields: { x: enc(1) } }) }),
+        await fetch(`${base()}/${p}`, { method: 'DELETE', headers })
+    ];
+    for (const r of res) if (![200, 403].includes(r.status)) throw new Error(`예상 밖 쓰기 응답 ${r.status} ${p}: ${(await r.text()).slice(0, 200)}`);
+    return res.every(r => r.status === 403);
+}
+
 // ---------- 시험 자료 ----------
 const HOUR = 3600 * 1000;
 const until = () => Date.now() + HOUR;
@@ -136,6 +147,10 @@ async function seed({ seats = { 3: { ver: 1, sid: SA }, 4: { ver: 1, sid: SB } }
     await adminSet(`class_lessons/${L1}`, { rid: R1, status: 'live' });
     await adminSet(`class_lessons/${L1}/polls/p1`, { q: '질문', status: 'open' });
     await adminSet(`class_lessons/${L1}/quiz/live`, { idx: 0 });
+    // 초기 앱: 수업 순서, 자료 쪽 목록, 준비한 질문(교사만)
+    await adminSet(`class_lessons/${L1}/plan/main`, { items: [{ id: 'pa', kind: 'question', qid: 'qa' }], ver: 1, nextPageNo: 1 });
+    await adminSet(`class_lessons/${L1}/assets/a1`, { name: '자료', pages: 3, status: 'ready' });
+    await adminSet(`class_lessons/${L1}/drafts/qa`, { kind: 'ox', text: '아직 안 띄운 질문' });
     // 다른 반
     await adminSet(`class_rooms/${R2}`, { name: '다른 반', owner: 'uid_t2', seats: 30 });
     await adminSet(`class_rooms/${R2}/access/now`, { liveLid: L2, seats: { 3: { ver: 1, sid: SC } } });
@@ -265,6 +280,49 @@ test('2단계 권한 시험(에뮬레이터)', { skip: skipReason || false, time
             for (const p of [P.task, P.subA, P.run, P.poll]) assert.equal(await canRead(zz, p), false, 'zz ' + p);
             const bare = token({}, 'nobody');
             for (const p of [P.task, P.poll]) assert.equal(await canRead(bare, p), false, '맨 토큰 ' + p);
+        });
+
+        const PREP = ['plan/main', 'assets/a1', 'drafts/qa'].map(x => `class_lessons/${L1}/${x}`);
+        const PREP_LISTS = ['plan', 'assets', 'drafts'].map(x => `class_lessons/${L1}/${x}`);
+        await t.test('수업 준비(plan, assets, drafts): 교사만 읽고 학생, 다른 반 교사, 반 토큰, 만료 토큰은 문서도 목록도 막힘', async () => {
+            await seed();
+            const tl = teacherLesson(R1, L1);
+            for (const p of PREP) assert.equal(await canRead(tl, p), true, '교사 ' + p);
+            for (const p of PREP_LISTS) assert.equal(await canRead(tl, p, { list: true }), true, '교사 목록 ' + p);
+            const denied = {
+                '진행 중 수업의 학생': studentLesson(R1, L1, 3, SA, 1),
+                '학생 반 토큰': studentRoom(R1, 3, SA, 1),
+                '다른 반 교사(자기 수업)': teacherLesson(R2, L2),
+                '다른 반 교사(반 토큰)': teacherRoom(R2),
+                '같은 반 교사의 반 토큰(lid 없음)': teacherRoom(R1),
+                '다른 반 학생': studentLesson(R2, L2, 3, SC, 1),
+                '만료된 교사 토큰': token({ cl: 1, role: 'teacher', rid: R1, lid: L1, until: Date.now() - 1000 }, 'cl_tl_old'),
+                '클레임 없는 토큰': token({}, 'nobody')
+            };
+            for (const [who, tok] of Object.entries(denied)) {
+                for (const p of PREP) assert.equal(await canRead(tok, p), false, `${who} ${p}`);
+                for (const p of PREP_LISTS) assert.equal(await canRead(tok, p, { list: true }), false, `${who} 목록 ${p}`);
+            }
+            // 같은 학생 토큰으로 수업 문서(step, revealed)와 출제된 투표는 읽힌다: 위 거절이 토큰 잘못이 아님을 확인
+            assert.equal(await canRead(denied['진행 중 수업의 학생'], `class_lessons/${L1}`), true);
+        });
+
+        await t.test('클라이언트 쓰기는 교사와 학생 모두 막힘(만들기, 고치기, 지우기)', async () => {
+            await seed();
+            const L = `class_lessons/${L1}`;
+            const paths = [L, ...PREP, ...PREP_LISTS.map(p => p + '/znew'), P.poll, P.live,
+                ...['strokes/k1', 'shown/k1', 'chat/c1', 'pages/p1', 'people/3', `hands/${SA}`, `mine/${SA}`, `mine/${SA}/strokes/k1`, `mine/${SA}/pages/p1`, 'other/x'].map(x => `${L}/${x}`)];
+            const roomPaths = [`class_rooms/${R1}`, `class_rooms/${R1}/access/now`, `class_rooms/${R1}/seats/3`, `class_rooms/${R1}/notices/n1`, `class_rooms/${R1}/notices/n1/reads/${SA}`,
+                P.task, P.subA, `class_rooms/${R1}/dm/${SA}`, `class_rooms/${R1}/dm/${SA}/msgs/m1`, P.quiz, P.run, P.stuA, 'class_teachers/uid_t1'];
+            for (const [who, tok] of [['교사 수업 토큰', teacherLesson(R1, L1)], ['학생 수업 토큰', studentLesson(R1, L1, 3, SA, 1)]]) {
+                for (const p of [...paths, ...roomPaths]) assert.equal(await writeDenied(tok, p), true, `${who} 쓰기 ${p}`);
+            }
+            for (const [who, tok] of [['교사 반 토큰', teacherRoom(R1)], ['학생 반 토큰', studentRoom(R1, 3, SA, 1)]]) {
+                for (const p of roomPaths) assert.equal(await writeDenied(tok, p), true, `${who} 쓰기 ${p}`);
+            }
+            // 구글로 로그인한 교사 본인도 자기 기록을 직접 못 고친다
+            const g = token({ firebase: { sign_in_provider: 'google.com', identities: {} } }, 'uid_t1');
+            assert.equal(await writeDenied(g, 'class_teachers/uid_t1'), true, '구글 교사 본인');
         });
 
         await t.test('권한 문서는 학생이 직접 읽지 못함', async () => {

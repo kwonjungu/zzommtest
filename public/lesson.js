@@ -41,25 +41,31 @@ async function mountBoard(el, ctx) {
   let mainList = [], shownList = [];
   let offMain = null, offPage = null, offShown = null;
   let sub = '';               // 지금 구독 열쇠(바뀔 때만 다시 구독)
-  let bgKey = '', bgUrl = '';  // 바탕 쪽 그림(자료). 불러오는 중에 쪽이 바뀌면 늦게 온 그림은 버린다
+  let subGen = 0;             // 구독을 새로 열 때마다 오르는 번호. 열쇠 글자만 견주면 1쪽, 2쪽, 1쪽으로 돌아왔을 때 앞 구독이 남는다(F-8)
+  let bgKey = '', bgUrl = '', bgGen = 0, bgFails = 0;  // 바탕 쪽 그림(자료). 불러오는 중에 쪽이 바뀌면 늦게 온 그림은 버린다
 
   // 묶음의 범위는 그린 순간 값(meta.scope)으로 보낸다. 지금 mine 값을 쓰면 모드가 바뀌는 사이 각자 획이 함께로 갈 수 있다(D-T01-3).
-  let lastModeNote = 0;   // 그리기 방식 바뀜 안내를 짧은 시간에 여러 번 띄우지 않게
+  // 늦게 도착해 서버가 받지 않은 획(409)의 안내. 묶음마다 뜨지 않게 짧은 시간에는 한 번만
+  const LATE_NOTE = { wrong_mode: '선생님이 그리기 방식을 바꿨어요. 다시 그려 주세요.', wrong_page: '선생님이 다른 쪽으로 넘겼어요.' };
+  let lastLateNote = 0;
   const send = async (list, meta = {}) => {
     const body = { strokes: list, mine: meta.scope === 'mine' };
     try {
       return isT ? await api.teacherPost(`/lessons/${encodeURIComponent(lid)}/strokes`, body)
         : await api.studentCall('POST', `/lessons/${encodeURIComponent(lid)}/strokes`, body);
     } catch (e) {
-      if (e.code === 'stale_epoch' && Number.isInteger(e.extra?.epoch)) { epoch = e.extra.epoch; board.setPage(page, epoch); }
+      // 지금 보는 쪽과 범위의 세대일 때만 맞춘다. 앞 쪽의 늦은 획이 거절된 값을 쓰면 지금 쪽 판서가 사라져 보인다
+      const here = e.extra?.page === page && meta.scope === (mine ? 'mine' : 'shared');
+      if (e.code === 'stale_epoch' && here && Number.isInteger(e.extra.epoch)) { epoch = e.extra.epoch; board.setPage(page, epoch); render(); }
       throw isRetry(e) ? Object.assign(e, { retry: true }) : e;
     }
   };
   const board = D.createBoard({ canvas, send, page, epoch, aspect: 0.75, getScope: () => (mine ? 'mine' : 'shared'),
     onError: e => {
       if (e?.code === 'stale_epoch') return;
-      // 모드가 바뀐 뒤 늦게 도착한 각자 획은 서버가 받지 않는다(409 wrong_mode). 학생에게 부드럽게 한 번만 알린다(T1-F)
-      if (e?.code === 'wrong_mode') { const t = Date.now(); if (t - lastModeNote > 5000) { lastModeNote = t; toast('선생님이 그리기 방식을 바꿨어요. 다시 그려 주세요.'); } return; }
+      // 모드나 쪽이 바뀐 뒤 늦게 도착한 획은 서버가 받지 않는다(409 wrong_mode, wrong_page). 다시 보내지 않고 부드럽게 한 번만 알린다(T1-F)
+      const note = LATE_NOTE[e?.code];
+      if (note) { const t = Date.now(); if (t - lastLateNote > 5000) { lastLateNote = t; toast(note); } return; }
       toast(errText(e));
     } });
 
@@ -98,7 +104,11 @@ async function mountBoard(el, ctx) {
       }
     } catch (e) { toast(errText(e)); }
   });
-  tools.append(...penBtns, ...hlBtns, h('span', { class: 'tool-sep', 'aria-hidden': 'true' }), ...shapeBtns, h('span', { class: 'tool-sep', 'aria-hidden': 'true' }), gridBtn, fillBtn, clearBtn, lockNote);
+  // 도형과 모눈은 접어 둔다: 자료가 크게 보이는 것이 먼저(docs/MVP.md)
+  const more = h('div', { class: 'tool-more', hidden: true }, ...shapeBtns, gridBtn, fillBtn);
+  const moreBtn = h('button', { class: 'btn-plain tool', type: 'button', 'aria-expanded': 'false' }, '도형');
+  moreBtn.addEventListener('click', () => { more.hidden = !more.hidden; moreBtn.setAttribute('aria-expanded', String(!more.hidden)); });
+  tools.append(...penBtns, ...hlBtns, moreBtn, clearBtn, lockNote, more);
   pick(penBtns[2], { tool: 'pen', color: PALETTE.pen[2], w: 0.004 });
   penBtns.forEach((b, i) => b.addEventListener('click', () => { shapeColor = PALETTE.pen[i]; }));   // 도형은 마지막에 고른 펜 색으로
 
@@ -109,61 +119,71 @@ async function mountBoard(el, ctx) {
     const cur = mainList.filter(s => (Number(s.epoch) || 0) === epoch);
     board.setStrokes([...cur, ...extra]);
   }
-  // 구독 열쇠를 견줘 늦게 도착한 해제 함수는 바로 부른다(감사 F-8: SDK 로드 중 쪽이 두 번 바뀌면 옛 구독이 수업 끝까지 남던 것)
-  const keep = (key, off, set) => { if (key !== sub || destroyed) { try { off?.(); } catch { /* 무시 */ } return; } set(off); };
+  // 구독 번호를 견줘 늦게 도착한 해제 함수는 바로 부른다(감사 F-8: SDK 로드 중 쪽이 두 번 바뀌면 옛 구독이 수업 끝까지 남던 것)
+  const keep = (gen, off, set) => { if (gen !== subGen || destroyed) { try { off?.(); } catch { /* 무시 */ } return; } set(off); };
   let destroyed = false;
   function resubscribe() {
     const key = `${mine ? 'mine' : 'shared'}:${page}`;
     if (key === sub) return;
     sub = key;
+    const gen = ++subGen;
     try { offMain?.(); } catch { /* 무시 */ }
     try { offPage?.(); } catch { /* 무시 */ }
     offMain = offPage = null;
     mainList = []; render();
     const coll = mine ? `class_lessons/${lid}/mine/${ctx.sid}/strokes` : `class_lessons/${lid}/strokes`;
-    api.watchQuery(coll, { where: [['page', '==', page]] }, docs => { if (key === sub) { mainList = docs; render(); } }, onDenied)
-      .then(off => keep(key, off, f => { offMain = f; })).catch(e => toast(errText(e)));
+    api.watchQuery(coll, { where: [['page', '==', page]] }, docs => { if (gen === subGen) { mainList = docs; render(); } }, onDenied)
+      .then(off => keep(gen, off, f => { offMain = f; })).catch(e => toast(errText(e)));
     // 쪽 지우기 세대: 함께 쪽은 pages, 각자 쪽은 mine/{sid}/pages 를 구독한다(감사 1차 F8 남은 부분 — 각자 쪽을 지운 뒤 새로 고쳐도 지금 세대 선이 보이게)
     const pageDoc = mine ? `class_lessons/${lid}/mine/${ctx.sid}/pages/p${page}` : `class_lessons/${lid}/pages/p${page}`;
     api.watchDoc(pageDoc, d => {
-      if (key !== sub) return;
+      if (gen !== subGen) return;
       const e = Number(d?.epoch) || 0;
       if (e !== epoch) { epoch = e; board.setPage(page, epoch); render(); }
-    }, onDenied).then(off => keep(key, off, f => { offPage = f; })).catch(() => {});
+    }, onDenied).then(off => keep(gen, off, f => { offPage = f; })).catch(() => {});
   }
 
   // ---- 바탕 쪽 그림(자료) ----
   // 서버 GET /api/lessons/:lid/pages/:pageNo (MVP-CONTRACT, 줄 B). 통합 담당이 api.pageBlob(lid, pageNo) 를 주면 그것을 쓰고,
   // 없으면 api.pageUrl(lid, pageNo) 주소를 출입 머리(교사 Bearer, 학생 X-Class-Pass) 붙여 받는 api.fetchBlob 을 쓴다. 둘 다 없으면 흰 바탕.
   // 404(그 쪽에 자료 없음, 빈 판서 쪽)는 흰 바탕. 그림의 실제 비율로 판서판 비율을 맞춘다.
+  // 쪽 전체가 화면에 들어오게 종이 폭을 비율에 맞춘다(style.css .board-canvas 의 --ar)
+  function setRatio(a) { canvas.style.setProperty('--ar', String(a)); board.setAspect?.(a); }
   async function loadBackground() {
-    const key = `${lid}:${page}`;
+    // 빈 수업의 1쪽과 자료를 띄운 1쪽은 번호가 같다. 공개 여부까지 견줘야 자료를 올린 뒤 그림을 받는다
+    const open = Array.isArray(lesson?.revealed) && lesson.revealed.includes(page);
+    const key = `${lid}:${page}:${open}`;
     if (key === bgKey) return;
+    if (bgKey) bgFails = 0;   // 다른 쪽으로 넘어왔다(다시 받기는 bgKey 를 비우고 부른다)
     bgKey = key;
+    const gen = ++bgGen;
+    // 새 그림이 올 때까지 앞 쪽 그림을 남기지 않는다(새 쪽 판서가 앞 쪽 자료 위에 겹쳐 보임). 비율은 새 그림이 올 때 맞춘다
+    board.setBackground(null);
+    if (bgUrl) { URL.revokeObjectURL(bgUrl); bgUrl = ''; }
     let blob = null;
-    try {
+    if (open) try {
       if (typeof api.pageBlob === 'function') blob = await api.pageBlob(lid, page);
       else if (typeof api.pageUrl === 'function' && typeof api.fetchBlob === 'function') blob = await api.fetchBlob(api.pageUrl(lid, page));
-    } catch (e) { if (e?.status && e.status !== 404) console.warn('[lesson] 쪽 그림', e); blob = null; }
-    if (key !== bgKey || destroyed) return;   // 그사이 쪽이 바뀜
-    if (bgUrl) { URL.revokeObjectURL(bgUrl); bgUrl = ''; }
-    if (!blob) { board.setBackground(null); board.setAspect?.(0.75); return; }
+    } catch (e) { if (e?.status && e.status !== 404) console.warn('[lesson] 쪽 그림', e); blob = null;
+      if (isRetry(e) || e.status === 429) setTimeout(() => { if (gen === bgGen && !destroyed) { bgKey = ''; loadBackground(); } }, Math.min(30000, 3000 * 2 ** bgFails++)); }   // 끊김이면 잠시 뒤 다시. 3초에서 두 배씩 최대 30초(F-7 과 같은 까닭)
+    if (gen !== bgGen || destroyed) return;   // 그사이 쪽이 바뀜
+    if (!blob) { setRatio(0.75); return; }
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {
-      if (key !== bgKey || destroyed) { URL.revokeObjectURL(url); return; }
+      if (gen !== bgGen || destroyed) { URL.revokeObjectURL(url); return; }
       bgUrl = url;
-      if (img.naturalWidth > 0) board.setAspect?.(img.naturalHeight / img.naturalWidth);
+      if (img.naturalWidth > 0) setRatio(img.naturalHeight / img.naturalWidth);
       board.setBackground(img);
     };
-    img.onerror = () => { URL.revokeObjectURL(url); if (key === bgKey) board.setBackground(null); };
+    img.onerror = () => { URL.revokeObjectURL(url); };
     img.src = url;
   }
   function onDenied(e, kind) { if (kind === 'other') toast('실시간 연결이 잠깐 끊겼어요.'); }
 
   // 띄우기 사본(모두)
   api.watchQuery(`class_lessons/${lid}/shown`, {}, docs => { shownList = docs; render(); }, onDenied)
-    .then(off => { offShown = off; }).catch(() => {});
+    .then(off => { if (destroyed) off?.(); else offShown = off; }).catch(() => {});
 
   const offLesson = ctx.onLesson(l => {
     lesson = l;
@@ -264,7 +284,7 @@ async function mountStudentBar(el, ctx) {
   const setUp = v => { up = v; hand.textContent = up ? '손 내리기' : '✋ 손들기'; };
   const offs = [];
   if (ctx.sid) offs.push(await api.watchDoc(`class_lessons/${lid}/hands/${ctx.sid}`, d => setUp(!!d), () => {}));
-  el.replaceChildren(h('div', { class: 'row' }, hand, h('span', { class: 'muted small' }, '채팅은 다음 단계에서 열려요.')));
+  el.replaceChildren(h('div', { class: 'row' }, hand));
   return { destroy() { hb.stop(); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };
 }
 
@@ -320,11 +340,17 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
   topRight();
 
   // ---- 수업 문서 듣기 ----
-  let off = null, closed = false;
+  let off = null, closed = false, done = false;   // done: 화면을 정리했음. 그 뒤 늦게 열린 구독과 모듈은 바로 닫는다(F-8)
   const parts = [];
+  const add = async (el, mount, label) => {
+    if (done) return;
+    const p = await plug(el, mount, ctx, label);
+    if (done) { try { p?.destroy?.(); } catch { /* 무시 */ } } else parts.push(p);
+  };
   (async () => {
     try {
-      off = await api.watchDoc(`class_lessons/${lid}`, l => {
+      const f = await api.watchDoc(`class_lessons/${lid}`, l => {
+        if (done) return;
         current = l;
         if (!l) return;
         status.textContent = l.closeAt ? `${kstText(l.closeAt)}에 저절로 닫혀요` : '';
@@ -332,14 +358,16 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
         if (l.status === 'ended' && !isT) ended();
         for (const fn of listeners) { try { fn(l); } catch { /* 모듈 오류는 틀을 멈추지 않는다 */ } }
       }, (e, kind) => {
+        if (done) return;
         if (kind === 'other') { toast('실시간 연결이 잠깐 끊겼어요.'); return; }
         // 읽기가 막힘: 수업이 닫혔거나 내보내졌거나 토큰이 끝남(설계서 5-3)
         if (!isT) ended(true);
       });
+      if (done) f?.(); else off = f;
     } catch (e) { toast(errText(e)); }
-    parts.push(await plug(board, mountBoard, ctx, '판서'));
-    if (isT) parts.push(await plug(side, mountSeats, ctx, '좌석표'));
-    else parts.push(await plug(sbar, mountStudentBar, ctx, '손들기'));
+    await add(board, mountBoard, '판서');
+    if (isT) await add(side, mountSeats, '좌석표');
+    else await add(sbar, mountStudentBar, '손들기');
   })();
 
   function ended(denied) {
@@ -349,6 +377,7 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
     onExit?.(denied ? 'denied' : 'ended');
   }
   function cleanup() {
+    if (done) return; done = true;
     try { off?.(); } catch { /* 무시 */ }
     for (const p of parts) try { p?.destroy?.(); } catch { /* 무시 */ }
     listeners.clear(); current = null;

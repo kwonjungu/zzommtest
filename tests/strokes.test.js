@@ -285,6 +285,21 @@ test('감사 3차 D1: 띄우기와 쪽 지우기는 같음 조건 하나로만 �
     } finally { s.close(); }
 });
 
+test('질문 단계(step.pageNo 0)에서는 앞 쪽(page)에 그리고, 거절 응답에 지금 쪽 번호가 온다', async () => {
+    const s = await setup();
+    try {
+        const L = s.fb.docs.get(`class_lessons/${LID}`);
+        s.fb.docs.set(`class_lessons/${LID}`, { ...L, page: 4, step: { id: 'q1', kind: 'question', pageNo: 0, qid: 'qx' }, stepVer: 2 });
+        let r = await s.call('POST', `/lessons/${LID}/strokes`, { student: ST3, body: { strokes: [pen(4)] } });
+        assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+        s.tick(400);
+        // 한 묶음에 다른 쪽이 하나라도 섞이면 묶음째 거절한다(그래서 화면은 쪽마다 나눠 보낸다)
+        r = await s.call('POST', `/lessons/${LID}/strokes`, { student: ST3, body: { strokes: [pen(4), pen(3)] } });
+        assert.deepStrictEqual([r.status, r.body.error, r.body.page], [409, 'wrong_page', 4]);
+        assert.strictEqual([...s.fb.docs.keys()].filter(p => p.startsWith(`class_lessons/${LID}/strokes/`)).length, 1);
+    } finally { s.close(); }
+});
+
 test('C-T03-4: 학생은 지금 단계의 쪽(step.pageNo)에만 그리고, 교사는 다른 쪽도 그린다', async () => {
     const s = await setup();
     try {
@@ -300,7 +315,8 @@ test('C-T03-4: 학생은 지금 단계의 쪽(step.pageNo)에만 그리고, 교�
         r = await s.call('POST', `/lessons/${LID}/strokes`, { teacher: 'u1', body: { strokes: [pen(2)] } });
         assert.strictEqual(r.status, 201, '교사는 준비를 위해 다른 쪽에도 그린다');
         // 거절된 학생 선은 장부를 되돌린다: 쪽 1 학생 장부가 0
-        const led = await s.redis.hgetall(Object.keys(Object.fromEntries(s.redis.data)).find(k => k.includes(':strokes:') && k.includes(LID)) || 'none');
-        assert.ok(!led || !Object.keys(led).some(f => f.startsWith('shared:1|') && Number(led[f]) > 0), '쪽 1 장부 남지 않음');
+        assert.strictEqual(Number(await s.redis.hget(`class:strokes:${LID}:count`, 'shared/p1') || 0), 0, '쪽 1 장부 남지 않음');
+        assert.strictEqual(Number(await s.redis.hget(`class:strokes:${LID}:person`, 'shared/p1#0|n3') || 0), 0, '3번 몫 남지 않음');
+        assert.strictEqual(Number(await s.redis.hget(`class:strokes:${LID}:count`, 'all')), 2, '받아들인 두 선만 센다');
     } finally { s.close(); }
 });
