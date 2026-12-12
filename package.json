@@ -8,8 +8,14 @@
     "start": "node server.js",
     "test": "node --test tests/*.test.js"
   },
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
+    "@upstash/redis": "^1.41.1",
     "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "fengari": "^0.1.5"
   }
 }
