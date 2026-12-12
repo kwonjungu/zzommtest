@@ -199,33 +199,43 @@ function openMaskEditor(blob, startRects = []) {
  */
 export function mountMaterialUpload(el, { lid, api, onDone } = {}) {
     let ac = null, state = null, busy = false, gone = false;
+    const queue = [];   // 여러 파일을 고르면 한 문서씩 확인하고 올린다
+    let note = '';      // 앞 파일에서 생긴 문제(다음 파일 안내에 덮이지 않게)
     const urls = new Set();
     const url = (b) => { const u = URL.createObjectURL(b); urls.add(u); return u; };
     const freeUrls = () => { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); };
 
-    const input = h('input', { type: 'file', accept: ACCEPT, class: 'mu-file', id: `mu-file-${lid}` });
+    const input = h('input', { type: 'file', multiple: true, accept: ACCEPT, class: 'mu-file', id: `mu-file-${lid}` });
     const status = h('p', { class: 'mu-status', role: 'status', 'aria-live': 'polite' }, '');
     const bar = h('progress', { class: 'mu-progress', max: 1, value: 0, hidden: true });
     const grid = h('ol', { class: 'mu-grid', 'aria-label': '쪽 미리보기' });
     const confirmBox = h('input', { type: 'checkbox', id: `mu-ok-${lid}` });
     const uploadBtn = h('button', { type: 'button', class: 'btn primary big', disabled: true, onclick: () => upload() }, '수업에 올리기');
+    const skipBtn = h('button', { type: 'button', class: 'btn', onclick: () => { if (busy) return; clearState(); say('이 문서는 올리지 않았어요.'); pump(); } }, '이 문서 빼기');
     const cancelBtn = h('button', { type: 'button', class: 'btn', hidden: true, onclick: () => ac && ac.abort() }, '변환 멈추기');
     const footer = h('div', { class: 'mu-footer', hidden: true },
         h('label', { class: 'check', for: `mu-ok-${lid}` }, confirmBox, ' 학생 이름, 얼굴, 연락처가 보이는 쪽은 빼거나 가렸어요'),
-        uploadBtn);
+        uploadBtn, skipBtn);
     confirmBox.addEventListener('change', () => refreshButton());
 
     const drop = h('label', { class: 'mu-drop', for: `mu-file-${lid}` },
-        h('strong', {}, '수업 자료를 고르거나 여기로 끌어 놓으세요'),
+        h('strong', {}, '수업 자료를 고르거나 여기로 끌어 놓으세요(여러 개도 돼요)'),
         h('span', { class: 'mu-hint' }, 'PDF, 한/글(HWP, HWPX), PPTX, 그림. 50MB 미만, 200쪽까지. 파일은 이 기기에서만 그림으로 바뀌고 원본은 서버로 가지 않아요.'));
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer?.files?.[0]; if (f) start(f); });
-    input.addEventListener('change', () => { const f = input.files?.[0]; if (f) start(f); input.value = ''; });
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); enqueue(e.dataTransfer?.files); });
+    input.addEventListener('change', () => { enqueue(input.files); input.value = ''; });
 
     el.replaceChildren(h('section', { class: 'mu', 'aria-label': '수업 자료 올리기' }, drop, input, h('div', { class: 'row' }, bar, cancelBtn), status, grid, footer));
 
-    function say(msg) { status.textContent = msg; }
+    function say(msg) { status.textContent = [note, msg, queue.length ? `남은 문서 ${queue.length}개.` : ''].filter(Boolean).join(' '); }
+    function clearState() { state = null; freeUrls(); grid.replaceChildren(); footer.hidden = true; confirmBox.checked = false; refreshButton(); }
+    function enqueue(files) {
+        queue.push(...(files || []));
+        if (busy || state) say(state && !busy ? '지금 문서를 먼저 올리거나 빼 주세요.' : '차례로 바꿔 드릴게요.');
+        pump();
+    }
+    function pump() { if (!gone && !busy && !state && queue.length) start(queue.shift()); }
     function refreshButton() {
         const list = state ? buildPageList(state.pages, state.excluded) : [];
         uploadBtn.disabled = busy || !list.length || !confirmBox.checked;
@@ -235,7 +245,7 @@ export function mountMaterialUpload(el, { lid, api, onDone } = {}) {
     async function start(file) {
         if (busy) return;
         const kind = kindOf(file.name);
-        if (!kind) { say('지원하지 않는 파일입니다. PDF, 한/글, PPTX, 그림 파일을 올려 주세요.'); return; }
+        if (!kind) { note = `${file.name}: 지원하지 않는 파일이에요(PDF, 한/글, PPTX, 그림만).`; say(''); pump(); return; }
         busy = true; freeUrls(); grid.replaceChildren(); footer.hidden = true; confirmBox.checked = false;
         ac = new AbortController(); cancelBtn.hidden = false; bar.hidden = false; bar.value = 0;
         say(`${file.name} 을(를) 그림으로 바꾸는 중이에요.`);
@@ -246,15 +256,17 @@ export function mountMaterialUpload(el, { lid, api, onDone } = {}) {
             state = { name: file.name, kind, pages: r.pages, thumbs: r.thumbs, excluded: new Set(), masks: new Map() };
             const bad = r.pages.filter((p) => p.failed).length;
             say(`${r.pages.length}쪽을 만들었어요.${bad ? ` ${bad}쪽은 바꾸지 못해 빠집니다.` : ''} 쪽을 확인하고 필요하면 빼거나 가리세요.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''}`);
+            note = '';
             renderGrid();
             footer.hidden = false;
         } catch (e) {
             if (gone) return;
             state = null;
-            say(e && e.message ? e.message : '변환하지 못했습니다.');
+            note = `${file.name}: ${e && e.message ? e.message : '바꾸지 못했어요.'}`; say('');
         } finally {
             busy = false; cancelBtn.hidden = true; bar.hidden = true; ac = null; refreshButton();
         }
+        pump();   // 실패했으면 다음 파일로(성공이면 state 가 있어 기다린다)
     }
 
     function renderGrid() {
@@ -318,13 +330,14 @@ export function mountMaterialUpload(el, { lid, api, onDone } = {}) {
             await withRetry(() => api.finishAsset(lid, assetId));
             say(`${list.length}쪽을 수업에 올렸어요.`);
             const done = { assetId, pages: list.length, name: state.name };
-            state = null; freeUrls(); grid.replaceChildren(); footer.hidden = true;
-            if (typeof onDone === 'function') onDone(done);
+            clearState();
+            if (typeof onDone === 'function') await onDone({ ...done, left: queue.length });
         } catch (e) {
             say(`올리지 못했어요. ${e && e.message ? e.message : ''} 다시 눌러 주세요.`);
         } finally {
             busy = false; bar.hidden = true; refreshButton();
         }
+        pump();
     }
 
     return () => { gone = true; if (ac) ac.abort(); freeUrls(); el.replaceChildren(); };

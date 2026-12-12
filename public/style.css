@@ -448,3 +448,14 @@ table.seats-table td.actions, table.seats-table td.row { display: flex; flex-wra
   .lesson-bar .btn-plain { white-space: nowrap; }
   .student-bar { padding: 8px; }
 }
+
+/* 문서 탭과 쪽 바로 가기(선생님) */
+.doc-tabs { display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; flex: none; background: var(--white); border-bottom: 1px solid var(--hair); }
+.doc-tabs[hidden], .doc-strip[hidden] { display: none; }
+.doc-tab { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; max-width: 320px; padding: 6px 14px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--white); color: var(--ink); }
+.doc-tab[aria-pressed="true"] { border: 2px solid var(--ink); font-weight: var(--w-strong); }
+.doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-count { flex: none; font-size: var(--fs-small); color: var(--ink-80); font-weight: var(--w-body); }
+.doc-strip { display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; flex: none; background: var(--parch); border-bottom: 1px solid var(--hair); }
+.doc-page { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; background: var(--white); color: var(--ink); border: 1px solid var(--hair); border-radius: var(--r-sm); font-size: var(--fs-small); }
+.doc-page[aria-current] { border: 2px solid var(--ink); font-weight: var(--w-strong); }

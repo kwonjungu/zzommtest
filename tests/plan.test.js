@@ -251,3 +251,20 @@ test('재접속: 수업 문서만 다시 읽으면 같은 단계, 학생이 보�
         assert.deepStrictEqual(l.revealed, [1]);
     } finally { s.close(); }
 });
+
+test('문서 통째로 빼기: 그 문서 쪽만 빠지고, 지금 보여 주는 문서는 못 뺀다. 순서 보기에 문서 이름', async () => {
+    const s = await setup();
+    try {
+        const A2 = 'aassetbbbbbb2';
+        s.fb.docs.set(`class_lessons/${s.lid}/assets/${A2}`, { name: '활동지', pages: 2, kind: 'pdf', status: 'ready' });
+        s.fb.docs.set(`class_lessons/${s.lid}/assets/meta`, { pages: 7 });
+        const p1 = (await edit(s, { op: 'add_pages', assetId: ASSET, pages: [1, 2], baseVer: 0 })).body.plan;
+        const p2 = (await edit(s, { op: 'add_pages', assetId: A2, pages: [1, 2], baseVer: p1.ver })).body.plan;
+        assert.strictEqual((await step(s, p2.items[0].id, 0)).status, 200);
+        assert.strictEqual((await edit(s, { op: 'remove_asset', assetId: ASSET, baseVer: p2.ver })).body.error, 'current_item');
+        const r = await edit(s, { op: 'remove_asset', assetId: A2, baseVer: p2.ver });
+        assert.deepStrictEqual(r.body.plan.items.map(x => x.assetId), [ASSET, ASSET]);
+        const g = (await s.call('GET', `/lessons/${s.lid}/plan`)).body;
+        assert.deepStrictEqual(g.assets.map(a => a.name).sort(), ['자료', '활동지'].sort());
+    } finally { s.close(); }
+});

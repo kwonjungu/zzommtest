@@ -261,7 +261,6 @@ function failView(e) {
 
 // ================= 초기 앱: 수업 진행 막대(자료 중심 수업, docs/MVP.md, MVP-CONTRACT.md) =================
 // 수업 화면(lesson.js, D 줄 몫)의 위 막대 아래에 진행 막대를 하나 더 붙인다. 수업 문서(step, stepVer)는 듣고, 수업 순서(교사만)는 서버에서 받는다.
-const stepLabel = it => !it ? '' : it.kind === 'question' ? '질문' : `${it.pageNo}쪽`;
 
 function mountRunBar({ lid }) {
   const host = document.querySelector('.lesson');
@@ -271,35 +270,84 @@ function mountRunBar({ lid }) {
   const where = h('span', { class: 'run-where', 'aria-live': 'polite' }, '아직 자료가 없어요');
   const prev = h('button', { class: 'btn-plain run-btn', type: 'button', disabled: true }, '◀ 이전');
   const next = h('button', { class: 'btn-primary run-btn', type: 'button', disabled: true }, '다음 ▶');
-  const upload = h('button', { class: 'btn-plain', type: 'button' }, '자료 올리기');
+  const upload = h('button', { class: 'btn-plain', type: 'button' }, '문서 넣기');
   const order = h('button', { class: 'btn-plain', type: 'button' }, '수업 순서');
   const ask = h('button', { class: 'btn-plain', type: 'button' }, '지금 질문하기');
   const bar = h('div', { class: 'run-bar', role: 'toolbar', 'aria-label': '수업 진행' }, prev, where, next, h('span', { class: 'spacer' }), upload, order, ask);
   const panel = h('section', { class: 'run-panel', hidden: true, 'aria-label': '수업 준비' });
   const head = host.querySelector('.lesson-bar');
   const qbox = h('section', { class: 'run-panel run-question', hidden: true, 'aria-label': '지금 질문' });
-  if (head) head.after(bar, qbox, panel); else host.prepend(bar, qbox, panel);
+  // 문서 탭: 올린 문서를 이름으로 왔다 갔다 한다. 지금 문서를 한 번 더 누르면 쪽 목록이 열린다
+  const tabs = h('div', { class: 'doc-tabs', hidden: true, role: 'toolbar', 'aria-label': '문서' });
+  const strip = h('div', { class: 'doc-strip', hidden: true, role: 'toolbar', 'aria-label': '쪽 바로 가기' });
+  if (head) head.after(bar, tabs, strip, qbox, panel); else host.prepend(bar, tabs, strip, qbox, panel);
 
   const idx = () => plan.items.findIndex(it => it.id === lesson?.step?.id);
+  // ---- 문서 묶음: 쪽은 assetId 로, 질문은 바로 앞 쪽의 문서에 딸린 것으로 본다 ----
+  const names = new Map();   // assetId → 문서 이름
+  const LAST = `class_last:${lid}`;
+  let last = {};             // assetId → 그 문서에서 마지막으로 보던 항목 id(새로 고쳐도 남게 이 기기에 저장)
+  try { last = JSON.parse(sessionStorage.getItem(LAST) || '{}') || {}; } catch { /* 처음부터 */ }
+  const docs = () => {
+    const out = new Map();
+    for (const it of plan.items) if (it.kind === 'page') { if (!out.has(it.assetId)) out.set(it.assetId, []); out.get(it.assetId).push(it); }
+    return out;
+  };
+  const docOf = i => { for (let k = i; k >= 0; k--) if (plan.items[k].kind === 'page') return plan.items[k].assetId; return ''; };
+  const docName = id => names.get(id) || '문서';
+  const pageLabel = it => `${docName(it.assetId)} ${(docs().get(it.assetId) || []).indexOf(it) + 1}쪽`;
+  let stripOpen = false;
+
   const refresh = () => {
-    const i = idx(), n = plan.items.length;
+    const i = idx(), n = plan.items.length, it = plan.items[i];
     prev.disabled = !(i > 0);
     next.disabled = !(n && i < n - 1);
-    if (!n) where.textContent = '아직 자료가 없어요. 「자료 올리기」를 눌러요.';
+    if (!n) where.textContent = '아직 자료가 없어요. 「문서 넣기」를 눌러요.';
     else if (i < 0) where.textContent = `준비됐어요. ${n}단계`;
-    else where.textContent = `${i + 1} / ${n} 단계 (${stepLabel(plan.items[i])})`;
-    next.textContent = i < 0 && n ? '수업 시작 ▶' : '다음 ▶';
+    else if (it.kind === 'question') where.textContent = '질문';
+    else { const ps = docs().get(it.assetId); where.textContent = `${ps.indexOf(it) + 1} / ${ps.length}쪽`; }
+    const to = plan.items[i + 1];
+    next.textContent = i < 0 && n ? '수업 시작 ▶' : to?.kind === 'question' ? '다음 질문 ▶' : it && to && docOf(i) !== to.assetId ? '다음 문서 ▶' : '다음 ▶';
     if (i < 0 && n) next.disabled = false;
+    if (it?.kind === 'page' && last[it.assetId] !== it.id) { last[it.assetId] = it.id; try { sessionStorage.setItem(LAST, JSON.stringify(last)); } catch { /* 무시 */ } }
+    drawTabs();
   };
+  let drawn = '';
+  function drawTabs() {
+    const ds = docs(), i = idx(), cur = i < 0 ? '' : docOf(i), curId = plan.items[i]?.id || '';
+    const key = JSON.stringify([plan.ver, [...names], cur, curId, stripOpen]);
+    if (key === drawn) return;   // 같은 모양이면 다시 그리지 않는다(누르는 중 초점이 사라지지 않게)
+    drawn = key;
+    tabs.hidden = !ds.size;
+    tabs.replaceChildren(...[...ds].map(([id, ps]) => h('button', { class: 'doc-tab', type: 'button', title: docName(id), 'aria-pressed': String(id === cur), ...(id === cur ? { 'aria-expanded': String(stripOpen) } : {}),
+      onclick: () => { if (id === cur) { stripOpen = !stripOpen; drawTabs(); } else openDoc(id); } },
+      h('span', { class: 'doc-name' }, docName(id)), h('span', { class: 'doc-count' }, id === cur ? (stripOpen ? '쪽 접기 ▴' : '쪽 보기 ▾') : `${ps.length}쪽`))));
+    const ps = ds.get(cur) || [];
+    strip.hidden = !stripOpen || !ps.length;
+    if (strip.hidden) { strip.replaceChildren(); return; }
+    strip.replaceChildren(...ps.map((it, k) => {
+      const pic = h('span', { class: 'plan-thumb', 'aria-hidden': 'true' }, String(k + 1));
+      loadThumb(it.pageNo, pic);
+      return h('button', { class: 'doc-page', type: 'button', 'aria-label': `${k + 1}쪽으로 가기`, ...(it.id === curId ? { 'aria-current': 'true' } : {}), onclick: () => jump(it.id) }, pic, h('span', {}, `${k + 1}`));
+    }));
+    strip.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+  }
+  // 문서를 바꾸면 그 문서에서 마지막으로 보던 쪽으로(처음이면 첫 쪽)
+  function openDoc(id) { const ps = docs().get(id) || []; const to = ps.find(x => x.id === last[id]) || ps[0]; if (to) jump(to.id); }
+  async function jump(id) {
+    if (busy || id === lesson?.step?.id) return;
+    busy = true;
+    try { await api.step(lid, id, lesson?.stepVer || 0); }
+    catch (e) { toast(e.code === 'stale_step' ? '화면이 바뀌었어요. 한 번 더 눌러 주세요.' : errText(e)); }
+    finally { busy = false; refresh(); }
+  }
   let busy = false;
   const go = async delta => {
     if (busy) return;
     const i = idx(), target = plan.items[i < 0 ? 0 : i + delta];
     if (!target) return;
-    busy = true; prev.disabled = next.disabled = true;
-    try { await api.step(lid, target.id, lesson?.stepVer || 0); }
-    catch (e) { toast(e.code === 'stale_step' ? '화면이 바뀌었어요. 한 번 더 눌러 주세요.' : errText(e)); }
-    finally { busy = false; refresh(); }
+    prev.disabled = next.disabled = true;
+    await jump(target.id);
   };
   prev.addEventListener('click', () => go(-1));
   next.addEventListener('click', () => go(1));
@@ -323,6 +371,7 @@ function mountRunBar({ lid }) {
     try {
       const [p, d] = await Promise.all([api.planGet(lid), api.drafts(lid)]);
       for (const x of d.drafts || []) qtext.set(x.qid, x.question);
+      for (const a of p.assets || []) names.set(a.id, a.name);
       setPlan(p.plan);
     } catch (e) { toast(errText(e)); }
   }
@@ -396,7 +445,7 @@ function mountRunBar({ lid }) {
   // ---- 자료 올리기(A 줄의 material-upload.js) ----
   async function openUploadPanel() {
     const slot = h('div', { class: 'stack' }, h('p', { class: 'muted' }, '불러오는 중…'));
-    openPanel('upload', '자료 올리기',
+    openPanel('upload', '문서 넣기',
       h('p', { class: 'small muted' }, 'PDF, 사진, PPT, 한/글 파일을 고르면 선생님 컴퓨터에서 쪽 그림으로 바꿔 올려요. 원본 파일은 올리지 않아요. 학생 이름이나 얼굴이 보이는 쪽은 빼거나 가려 주세요.'),
       slot);
     let mod = null;
@@ -409,12 +458,13 @@ function mountRunBar({ lid }) {
         lid, api,
         onDone: async asset => {
           try {
+            names.set(asset.assetId, asset.name);
             const before = plan.items.length;
             const p = await editPlan({ op: 'add_pages', assetId: asset.assetId, pages: Array.from({ length: asset.pages }, (_, i) => i + 1) });
-            closePanel();
+            if (!asset.left) closePanel();   // 고른 파일이 더 있으면 이어서 올린다
             // 첫 자료면 바로 첫 쪽을 띄운다(교사가 누를 일을 줄인다, 설계서 1-3)
             if (!lesson?.step && p.items[before]) await api.step(lid, p.items[before].id, lesson?.stepVer || 0);
-            toast('자료를 수업에 넣었어요. 「다음」으로 넘기세요.');
+            toast(docs().size > 1 ? '문서를 넣었어요. 위의 문서 이름을 누르면 바로 넘어가요.' : '문서를 넣었어요. 「다음」으로 넘기세요.');
           }
           catch (e) { toast(errText(e)); }
         }
@@ -424,16 +474,19 @@ function mountRunBar({ lid }) {
 
   // ---- 수업 순서: 쪽 미리보기 목록, 질문 끼워 넣기, 옮기기, 빼기 ----
   const thumbs = new Map();   // pageNo → 미리보기 주소(blob)
-  function openPlanPanel() { openPanel('plan', '수업 순서', h('div', { class: 'plan-list' })); renderPlan(); }
+  function openPlanPanel() { openPanel('plan', '수업 순서', h('div', { class: 'plan-docs row' }), h('div', { class: 'plan-list' })); renderPlan(); }
   function renderPlan() {
     const list = panel.querySelector('.plan-list');
     if (!list) return;
-    if (!plan.items.length) { list.replaceChildren(h('p', { class: 'muted' }, '아직 자료가 없어요. 먼저 「자료 올리기」를 해 주세요.')); return; }
+    if (!plan.items.length) { list.replaceChildren(h('p', { class: 'muted' }, '아직 자료가 없어요. 먼저 「문서 넣기」를 해 주세요.')); return; }
     const cur = lesson?.step?.id;
+    panel.querySelector('.plan-docs')?.replaceChildren(...[...docs()].map(([id, ps]) => h('button', { class: 'btn-plain', type: 'button', onclick: () => {
+      if (window.confirm(`「${docName(id)}」 ${ps.length}쪽을 모두 뺄까요?`)) edit({ op: 'remove_asset', assetId: id });
+    } }, `「${docName(id)}」 통째로 빼기`)));
     list.replaceChildren(h('ol', { class: 'plan-items' }, plan.items.map((it, i) => {
-      const pic = h('div', { class: 'plan-thumb', 'aria-hidden': 'true' }, it.kind === 'question' ? '?' : String(it.pageNo));
+      const pic = h('div', { class: 'plan-thumb', 'aria-hidden': 'true' }, it.kind === 'question' ? '?' : '');
       if (it.kind === 'page') loadThumb(it.pageNo, pic);
-      const label = it.kind === 'question' ? `질문${qtext.has(it.qid) ? ': ' + qtext.get(it.qid) : ''}` : `${it.pageNo}쪽`;
+      const label = it.kind === 'question' ? `질문${qtext.has(it.qid) ? ': ' + qtext.get(it.qid) : ''}` : pageLabel(it);
       return h('li', { class: 'plan-item' + (it.id === cur ? ' plan-item--now' : '') },
         pic,
         h('span', { class: 'plan-label' }, label, it.id === cur ? h('span', { class: 'live-tag' }, '지금') : ''),
@@ -491,7 +544,7 @@ function mountRunBar({ lid }) {
       stopQuestion(); try { closeUpload?.(); } catch { /* 이미 정리됨 */ }
       for (const off of offs) try { off?.(); } catch { /* 무시 */ }
       for (const u of thumbs.values()) try { URL.revokeObjectURL(u); } catch { /* 무시 */ }
-      bar.remove(); qbox.remove(); panel.remove();
+      bar.remove(); tabs.remove(); strip.remove(); qbox.remove(); panel.remove();
     }
   };
 }
