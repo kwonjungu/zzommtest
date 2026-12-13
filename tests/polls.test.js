@@ -536,6 +536,21 @@ test('publishDraft 동시 두 번: 문항은 하나만 생긴다', async () => {
     } finally { t.srv.close(); }
 });
 
+test('R3-4: 트랜잭션이 충돌로 다시 돌아 다른 요청이 먼저 잡은 것을 보면, 문항을 또 만들지 않는다', async () => {
+    const t = await setup();
+    try {
+        const qid = await draft(t, { kind: 'ox', question: 'q' });
+        // 실제 Firestore 처럼: 첫 시도는 쓰지 못하고 버려지고, 그사이 다른 요청이 잡은 뒤 다시 돈다
+        const fb = { ...t.fb, runTransaction: async fn => {
+            await fn({ get: p => t.fb.get(p), set() {}, update() {}, delete() {} });
+            await t.fb.update(draftPath(LID, qid), { publishing: t.clock.t });
+            return t.fb.runTransaction(fn);
+        } };
+        await assert.rejects(publishDraft(fb, t.redis, LID, qid, () => t.clock.t), e => e.code === 'publishing');
+        assert.strictEqual((await t.fb.list(`class_lessons/${LID}/polls`, {})).docs.length, 0);
+    } finally { t.srv.close(); }
+});
+
 test('준비한 질문 만들기, 고치기, 지우기와 남의 반 교사 거절, 학생 답은 낸 뒤에만', async () => {
     const t = await setup();
     try {

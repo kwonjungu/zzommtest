@@ -670,6 +670,14 @@ with sync_playwright() as pw:
         lid,
     )
     T.get_by_role("button", name="그만 받기").click()
+    # R3-5: 순서에는 들어갔는데 답만 끊겨도 새 질문이 나간다(초안을 지워 버리면 다시 낼 수 없다)
+    cut = []
+    def lose_reply(route):
+        if route.request.method == "POST" and not cut and "add_question" in (route.request.post_data or ""):
+            cut.append(route.fetch().status)
+            return route.abort("connectionreset")
+        return route.continue_()
+    T.route("**/api/lessons/*/plan", lose_reply)
     T.get_by_role("button", name="같은 질문 다시 묻기").click()
     expect(T.locator("#toast")).to_contain_text(
         "같은 질문을 다시 냈어요.", timeout=5000
@@ -709,6 +717,8 @@ with sync_playwright() as pw:
     )
     assert older["question"] == newer["question"]
     assert older["status"] == "closed" and newer["status"] == "open"
+    T.unroute("**/api/lessons/*/plan")
+    assert cut == [200], cut
     ok("같은 질문 다시 묻기는 앞 회차를 닫고 새 QID와 PID로 연다")
 
     expect(T.locator(".content-card", has_text="이해했나요?")).to_have_count(2)
@@ -741,7 +751,7 @@ with sync_playwright() as pw:
     assert "바다" not in T.locator(".lesson-summary").inner_text()
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
         T.set_viewport_size({"width": width, "height": height})
-        T.screenshot(path=f"/tmp/l09-summary-{width}x{height}.png", full_page=True)
+        T.screenshot(path=os.path.join(OUT, f"L09-요약-{width}x{height}.png"), full_page=True)
     T.set_viewport_size({"width": 1366, "height": 768})
     ok("수업 닫으면 학생 화면도 끝남")
     T.get_by_role("button", name="반 목록으로").click()

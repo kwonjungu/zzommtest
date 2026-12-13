@@ -358,3 +358,12 @@ test('U-D3-2: 반 정리는 다음 수업 준비함(prep/main, assets, drafts)�
     assert.strictEqual(under(fb, `class_rooms/${RID2}/prep/`).length, 4, '다른 반 준비함은 그대로');
     assert.deepStrictEqual(await listAll(fb, `class/${RID2}/`), [`class/${RID2}/prep/aabcdefabcdefab/p1.webp`]);
 });
+
+test('R3-3: 준비함에 질문이나 문서만 올리고 순서에 넣지 않아 prep/main 문서가 없어도 반 정리가 모두 지운다', async () => {
+    const { fb, redis, now } = setup();
+    fb.docs.set(`class_rooms/${RID}/prep/main/drafts/qabcdefabcdefab`, { kind: 'ox', question: '?' });
+    fb.docs.set(`class_rooms/${RID}/prep/main/assets/aabcdefabcdefab`, { name: '자료', pages: 1, status: 'uploading' });
+    fb.docs.set(`class_rooms/${RID}/prep/main/assets/meta`, { pages: 1 });
+    assert.strictEqual(await createPurge({ fb, redis, now }).purgeRoom(RID, now() + 60000), true);
+    assert.deepStrictEqual(under(fb, `class_rooms/${RID}/`), []);
+});

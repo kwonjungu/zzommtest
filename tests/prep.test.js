@@ -182,5 +182,60 @@ test('지난 수업 문서를 준비함으로 가져온다(Storage 사본)', run
 
 test('takePrep: 준비함이 없으면 아무것도 하지 않는다', async () => {
     const fb = createFakeFb();
-    assert.deepStrictEqual(await prepLib.takePrep({ fb, storage: createFakeStorage() }, RID, 'labcdefghijk1'), { moved: 0, pages: 0, questions: 0, kept: false });
+    assert.deepStrictEqual((await prepLib.takePrep({ fb, storage: createFakeStorage() }, RID, 'labcdefghijk1')).info, { moved: 0, pages: 0, questions: 0, kept: false });
 });
+
+// 옮기는 도중(쪽 그림 복사)에 fn 을 한 번 끼워 넣는다
+function during(s, fn) {
+    const real = s.storage.copy.bind(s.storage); let once = false, out;
+    s.storage.copy = async (...a) => { if (!once) { once = true; out = await fn(); } return real(...a); };
+    return () => out;
+}
+test('R3-1: 준비함을 다 옮기기 전에는 수업이 열리지 않는다(공개하지 않은 자료가 열린 수업에 덮이지 않게)', run(async s => {
+    const aid = await s.doc(1);
+    await s.edit({ op: 'add_pages', assetId: aid, pages: [1] });
+    const mid = during(s, async () => ({ live: s.fb.docs.get(`class_rooms/${RID}/access/now`).liveLid, lessons: [...s.fb.docs.keys()].filter(k => /^class_lessons\/[^/]+$/.test(k)).length,
+        again: await s.call('POST', `/rooms/${RID}/lessons`, { body: {} }) }));
+    const open = await s.call('POST', `/rooms/${RID}/lessons`, { body: {} });
+    assert.strictEqual(open.status, 201); assert.strictEqual(open.body.prep.moved, 1);
+    assert.strictEqual(mid().live, ''); assert.strictEqual(mid().lessons, 0);
+    assert.strictEqual(mid().again.status, 409); assert.strictEqual(mid().again.body.error, 'prep_moving', '다른 창은 빈 수업을 따로 열지 않는다');
+}));
+test('R3-2: 옮기는 동안 준비함 편집은 막히고, 끝나면 풀린다(남기기 포함). 죽은 표시는 저절로 풀린다', run(async s => {
+    const aid = await s.doc(1);
+    await s.edit({ op: 'add_pages', assetId: aid, pages: [1] });
+    const q = { op: 'create', kind: 'ox', question: '늦은 질문' };
+    const mid = during(s, async () => [await s.call('POST', `${s.P}/drafts`, { body: q }), await s.call('POST', `${s.P}/plan`, { body: { op: 'add_board', baseVer: 1 } }), await s.call('POST', `${s.P}/assets`, { body: { name: 'x', pages: 1, kind: 'pdf' } })]);
+    const open = await s.call('POST', `/rooms/${RID}/lessons`, { body: { keepPrep: true } });
+    assert.strictEqual(open.status, 201);
+    for (const r of mid()) { assert.strictEqual(r.status, 409); assert.strictEqual(r.body.error, 'prep_moving'); }
+    assert.strictEqual((await s.call('POST', `${s.P}/drafts`, { body: q })).status, 201, '끝나면 다시 쓸 수 있다');
+    s.fb.docs.get(`class_rooms/${RID}/prep/main`).moving = Date.UTC(2026, 11, 14);
+    assert.strictEqual((await s.call('POST', `${s.P}/drafts`, { body: q })).status, 409);
+    s.add(91000);
+    assert.strictEqual((await s.call('POST', `${s.P}/drafts`, { body: q })).status, 201);
+}));
+test('R3-1: 옮기는 사이 다른 수업이 열렸으면 409, 열지 못한 수업 쪽에 남는 것이 없고 준비함은 그대로', run(async s => {
+    const aid = await s.doc(1);
+    await s.edit({ op: 'add_pages', assetId: aid, pages: [1] });
+    const L = 'lotherlesson1';
+    during(s, async () => { s.fb.docs.set(`class_lessons/${L}`, { rid: RID, status: 'live', closeAt: Date.UTC(2026, 11, 15) }); s.fb.docs.get(`class_rooms/${RID}/access/now`).liveLid = L; });
+    const r = await s.call('POST', `/rooms/${RID}/lessons`, { body: {} });
+    assert.strictEqual(r.status, 409); assert.strictEqual(r.body.lid, L);
+    assert.deepStrictEqual([...s.fb.docs.keys()].filter(k => k.startsWith('class_lessons/')), [`class_lessons/${L}`]);
+    assert.ok([...s.storage.objects.keys()].every(k => k.startsWith(`class/${RID}/prep/`)));
+    assert.strictEqual((await s.edit({ op: 'add_board' })).status, 200, '준비함은 풀려 있다');
+}));
+test('R3-6: 200쪽을 넣었다가 다 빼면 다시 200쪽을 넣을 수 있고, 막 올린 문서는 지우지 않는다', run(async s => {
+    const put = (aid, pages) => { s.fb.docs.set(`class_rooms/${RID}/prep/main/assets/${aid}`, { name: 'x', pages, kind: 'pdf', status: 'ready', readyAt: Date.UTC(2026, 11, 14) }); s.storage.objects.set(`class/${RID}/prep/${aid}/p1.webp`, { buf: webp(9, 9), contentType: 'image/webp' }); };
+    const A = 'aabcdefabcdefa', B = 'aabcdefabcdefb', all = Array.from({ length: 199 }, (_, i) => i + 1);
+    put(A, 199); s.fb.docs.set(`class_rooms/${RID}/prep/main/assets/meta`, { pages: 200 });
+    assert.strictEqual((await s.edit({ op: 'add_pages', assetId: A, pages: all })).status, 200);
+    put(B, 1);   // 다른 창에서 막 올리고 아직 넣지 않은 문서
+    assert.strictEqual((await s.edit({ op: 'remove_asset', assetId: A })).status, 200);
+    assert.ok(!s.fb.docs.has(`class_rooms/${RID}/prep/main/assets/${A}`)); assert.ok(!s.storage.objects.has(`class/${RID}/prep/${A}/p1.webp`));
+    assert.ok(s.fb.docs.has(`class_rooms/${RID}/prep/main/assets/${B}`)); assert.ok(s.storage.objects.has(`class/${RID}/prep/${B}/p1.webp`));
+    assert.strictEqual(s.fb.docs.get(`class_rooms/${RID}/prep/main/assets/meta`).pages, 1);
+    const r = await s.edit({ op: 'add_pages', assetId: B, pages: [1] });
+    assert.strictEqual(r.status, 200); assert.strictEqual(r.body.plan.items[0].pageNo, 1);
+}));

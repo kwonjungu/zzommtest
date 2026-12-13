@@ -204,6 +204,19 @@ test('코드 새로 뽑기: 옛 코드와 출입증 무효, sid 유지. 번호 �
     } finally { s.close(); }
 });
 
+test('R3-7: 번호를 넘기거나 내보내면 그 번호의 도움 신호도 지운다. 코드만 새로 뽑으면 남는다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const rid = (await makeRoom(s)).room.rid, acc = s.fb.docs.get(`class_rooms/${rid}/access/now`), L = 'labcdefghijk1';
+        acc.liveLid = L;
+        const hand = no => `class_lessons/${L}/hands/${acc.seats[no].sid}`, h = { 1: hand(1), 2: hand(2), 3: hand(3), 4: hand(4) };
+        for (const no of [1, 2, 3, 4]) s.fb.docs.set(h[no], { no, at: 1, signal: 'help' });
+        for (const [no, op] of [[1, 'reassign'], [2, 'kick'], [3, 'reissue']]) assert.strictEqual((await s.call('POST', `/rooms/${rid}/seats/${no}/${op}`, { teacher: 'u1' })).status, 200);
+        assert.deepStrictEqual([1, 2, 3, 4].map(no => s.fb.docs.has(h[no])), [false, false, true, true]);
+    } finally { s.close(); }
+});
+
 test('권한 문서의 liveLid 는 좌석 바꾸기가 건드리지 않는다', async () => {
     const s = setup();
     try {

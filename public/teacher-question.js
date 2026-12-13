@@ -76,14 +76,20 @@ export function mountTeacherQuestion(qbox, { lid, api, onPlan = () => {} }) {
     const item = current.plan.items.find(x => x.kind === 'question' && x.qid === old.qid);
     if (!item) throw new Error('질문 순서를 찾지 못했어요.');
     const made = await api.draft(lid, { kind: old.kind, text: old.question, options: old.options || [] });
+    const add = baseVer => api.planEdit(lid, { op: 'add_question', qid: made.qid, after: item.id, baseVer });
     let added;
-    try {
-      added = await api.planEdit(lid, { op: 'add_question', qid: made.qid, after: item.id, baseVer: current.plan.ver });
-      onPlan(added.plan, made.qid, old.question);
-    } catch (e) {
-      await api.teacherCall('POST', `/lessons/${encodeURIComponent(lid)}/drafts`, { op: 'delete', qid: made.qid }).catch(() => {});
-      throw e;
+    try { added = await add(current.plan.ver); }
+    catch (e) {
+      // 순서에는 들어갔는데 답만 못 받았을 수 있다. 다시 읽어 확인하고, 들어가지 않은 것이 분명할 때만 초안을 지운다
+      // (들어간 초안을 지우면 그 질문을 다시는 낼 수 없다, 아스트라 R3-5). 읽지 못하면 그대로 둔다
+      const now = await api.planGet(lid).catch(() => null);
+      if (now?.plan.items.some(x => x.kind === 'question' && x.qid === made.qid)) added = now;
+      else {
+        if (now && e.code !== 'network') await api.teacherCall('POST', `/lessons/${encodeURIComponent(lid)}/drafts`, { op: 'delete', qid: made.qid }).catch(() => {});
+        throw e;
+      }
     }
+    onPlan(added.plan, made.qid, old.question);
     const repeated = added.plan.items.find(x => x.kind === 'question' && x.qid === made.qid);
     if (!repeated) throw new Error('새 질문을 순서에 넣지 못했어요.');
     const freshLesson = await readLesson();
