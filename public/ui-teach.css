@@ -90,3 +90,8 @@ body.big-view .big-exit { display: inline-flex; }
   .teach .seats { grid-template-columns: repeat(5, 1fr); }
 }
 .watch-btn { width: 100%; margin-bottom: 10px; border: 1px solid var(--blue); color: var(--blue); background: var(--white); }
+.sheet--mid { width: min(700px, calc(100vw - 24px)); }
+/* 좁은 오른쪽 칸의 질문 판: 주 단추를 한 줄로 크게 */
+.teach .run-question .qt-title { flex-basis: 100%; }
+.teach .run-question .btn-primary { width: 100%; order: 2; }
+.teach .run-question .btn-plain { order: 3; flex: 1 1 auto; }

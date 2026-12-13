@@ -253,6 +253,7 @@ export function mountRunBar({ lid }) {
   function questionForm({ now: live = false, after = '' } = {}) {
     const slot = h('div'), tab = live ? liveTab() || view : view;
     openSheet(live ? '지금 질문' : '질문 추가', slot);
+    sheet.classList.add('sheet--mid');
     question.form(slot, { now: live, onMade: async ({ qid, text }) => {
       qtext.set(qid, text);
       const { plan: p } = await edit({ op: 'add_question', qid, tab, ...(after ? { after } : {}) });
