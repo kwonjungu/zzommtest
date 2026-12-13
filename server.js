@@ -93,6 +93,27 @@ app.use('/api', (req, res) => res.status(deps ? 404 : 503).json(deps
     : { error: 'not_ready', message: '서버 설정이 아직 끝나지 않았어요.' }));
 app.use('/api', errorHandler);
 
+// 화면 CSP(L17). 지금은 Report-Only: 어긋나도 막지 않고 브라우저 콘솔에만 남는다. 실제 구글 로그인과 구독에서 위반 0 을 본 뒤 막는 머리로 바꾼다(docs/loop/L17-c.md).
+// 운영의 정적 파일은 CDN 이 내주어 이 서버를 지나지 않으므로 vercel.json headers 에도 같은 값이 있다(tests/server.test.js 가 같은지 본다). 바꿀 때는 두 곳을 함께.
+const CSP_HEADER = 'Content-Security-Policy-Report-Only';
+const PAGE_CSP = [
+    "default-src 'self'",
+    // gstatic: Firebase SDK, apis.google.com: 구글 로그인 창, blob 과 wasm: 해시를 확인한 문서 변환기(public/convert, quiz-extract.js)
+    "script-src 'self' blob: 'wasm-unsafe-eval' https://www.gstatic.com https://apis.google.com",
+    "worker-src 'self' blob:",
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
+    "font-src 'self' data: blob: https://cdn.jsdelivr.net",
+    // cleardot.gif: Firestore SDK 가 연결이 안 될 때 인터넷이 되는지 보는 그림
+    "img-src 'self' data: blob: https://www.google.com/images/cleardot.gif",
+    "connect-src 'self' blob: https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://cdn.jsdelivr.net https://unpkg.com",
+    "frame-src 'self' https://*.firebaseapp.com",
+    "frame-ancestors 'self'",
+    "form-action 'self'",
+    "base-uri 'self'",
+    "object-src 'none'"
+].join('; ');
+app.use((req, res, next) => { res.set(CSP_HEADER, PAGE_CSP); next(); });
+
 // 정적 파일: Vercel 에서는 CDN 이 public/ 을 먼저 내주지만 주소 맨 앞(/)은 함수로 오므로 직접 돌려준다(절대 경로 — 함수 안 작업 폴더가 다를 수 있음)
 const PUBLIC_DIR = require('path').join(__dirname, 'public');
 app.get(['/', '/index.html'], (req, res) => res.set('Cache-Control', 'no-cache').sendFile(require('path').join(PUBLIC_DIR, 'index.html')));
@@ -104,5 +125,6 @@ if (require.main === module) {
 }
 module.exports = app;
 module.exports.serviceAccountOk = serviceAccountOk;
+module.exports.PAGE_CSP = PAGE_CSP;
 module.exports.mountApi = mountApi;
 module.exports.errorHandler = errorHandler;

@@ -160,3 +160,56 @@ test('감사2 E: 기능을 켜면 퀴즈와 게임 경로가 붙고, 끄면 없�
     assert.ok(!off.some(p => /games?|quizzes/.test(p)));
     assert.ok(on.some(p => /quizzes/.test(p)) && on.some(p => /game/.test(p)));
 });
+
+// ---- L17 화면 CSP ----
+const CSP_KEY = 'Content-Security-Policy-Report-Only';
+const vercelCfg = () => JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'vercel.json'), 'utf8'));
+const cspParts = csp => Object.fromEntries(csp.split(';').map(x => x.trim()).filter(Boolean).map(x => { const [k, ...v] = x.split(/\s+/); return [k, v]; }));
+
+test('L17: 정적 파일은 CDN 이 내주므로 vercel.json 이 화면에 CSP 를 붙이고, 함수가 내주는 화면도 같은 값이다', async () => {
+    const v = vercelCfg();
+    assert.ok(!('rewrites' in v) && !('routes' in v), 'rewrites 나 routes 를 넣으면 모든 /api 가 404 가 된 적이 있다');
+    const rules = (v.headers || []).filter(h => h.headers.some(x => x.key === CSP_KEY));
+    assert.strictEqual(rules.length, 1);
+    const re = new RegExp('^' + rules[0].source + '$');
+    for (const p of ['/', '/index.html', '/app.js', '/help/student.html', '/games/astray/index.html', '/apidoc.html']) assert.match(p, re, p);
+    for (const p of ['/api/health', '/api/lessons/x/pages/1']) assert.doesNotMatch(p, re, p);
+    const csp = rules[0].headers.find(x => x.key === CSP_KEY).value;
+    // 실제 로그인과 구독으로 확인하기 전에는 막는 머리를 켜지 않는다(docs/loop/L17-c.md)
+    assert.ok(!v.headers.some(h => h.headers.some(x => x.key.toLowerCase() === 'content-security-policy')));
+
+    const srv = server.listen(0);
+    try {
+        const base = `http://127.0.0.1:${srv.address().port}`;
+        for (const p of ['/', '/index.html', '/app.js', '/help/student.html']) {
+            const r = await fetch(base + p); await r.arrayBuffer();
+            assert.strictEqual(r.status, 200, p);
+            assert.strictEqual(r.headers.get(CSP_KEY), csp, p + ': server.js 와 vercel.json 값이 다르다');
+            assert.strictEqual(r.headers.get('Content-Security-Policy'), null);
+        }
+        const api = await fetch(base + '/api/health');
+        assert.strictEqual(api.headers.get(CSP_KEY), null, 'API 응답에는 붙이지 않는다');
+    } finally { srv.close(); }
+});
+
+test('L17: CSP 는 화면이 쓰는 외부 주소를 모두 허용하고, 아무 데나 열거나 인라인 스크립트를 허용하지 않는다', () => {
+    const fs = require('node:fs'), path = require('node:path'), pub = path.join(__dirname, '..', 'public');
+    const p = cspParts(server.PAGE_CSP);
+    const all = Object.values(p).flat();
+    for (const bad of ['*', 'https:', 'http:', "'unsafe-eval'"]) assert.ok(!all.includes(bad), bad);
+    assert.ok(!p['script-src'].includes("'unsafe-inline'"), '인라인 스크립트 허용은 CSP 를 무의미하게 한다');
+    assert.deepStrictEqual(p['object-src'], ["'none'"]); assert.deepStrictEqual(p['default-src'], ["'self'"]);
+    // Firebase SDK(public/api.js)와 SDK 가 스스로 부르는 주소
+    for (const x of ['https://www.gstatic.com', 'https://apis.google.com', 'blob:', "'wasm-unsafe-eval'"]) assert.ok(p['script-src'].includes(x), 'script ' + x);
+    for (const x of ['https://firestore.googleapis.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'blob:']) assert.ok(p['connect-src'].includes(x), 'connect ' + x);
+    assert.ok(p['frame-src'].includes('https://*.firebaseapp.com'), '구글 로그인 창이 쓰는 숨은 틀');
+    assert.ok(p['worker-src'].includes('blob:'), 'pdf.js 작업자');
+    // 새 외부 주소를 화면 코드에 더하면 여기서 걸린다(vendor 와 미니 게임은 제 CSP 나 고정 사본이라 뺀다)
+    const NOT_LOADED = new Set(['www.w3.org']);   // SVG 이름표(내려받지 않음)
+    const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? (['vendor', 'games'].includes(e.name) ? [] : walk(path.join(d, e.name))) : [path.join(d, e.name)]);
+    const hosts = new Map();
+    for (const f of walk(pub).filter(f => /\.(m?js|html|css)$/.test(f)))
+        for (const m of fs.readFileSync(f, 'utf8').matchAll(/\b(?:https?|wss?):\/\/([a-z0-9.-]+)/gi)) if (!NOT_LOADED.has(m[1])) hosts.set(m[1], path.relative(pub, f));
+    assert.ok(hosts.size >= 3, '찾은 주소가 너무 적다(찾기가 고장)');
+    for (const [h, f] of hosts) assert.ok(all.includes('https://' + h), `${f} 가 쓰는 ${h} 가 CSP 에 없다`);
+});
