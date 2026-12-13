@@ -289,6 +289,21 @@ test('화면 재진입: destroy 없이 다시 붙여도 앞 붙임의 클릭 처
 });
 
 
+test('학생 화면: 공개 전에는 집계가 없고, 낸 답이 보이며, 공개 뒤 막대에 내 답 표시', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const el = fakeEl();
+    const ctx = { lid: LID, call: m => Promise.resolve(m === 'GET' ? { answered: false } : { ok: true, accepted: true }) };
+    const poll = { kind: 'choice', question: '과일은?', status: 'open', shown: false, options: ['사과', '<배>'] };
+    const p = mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
+    assert.ok(!el.innerHTML.includes('선택형'));
+    el.fire('click', choiceTarget(1));
+    await new Promise(r => setImmediate(r));
+    assert.ok(el.innerHTML.includes('답을 냈어요')); assert.ok(el.innerHTML.includes('&lt;배&gt;')); assert.ok(!el.innerHTML.includes('사과'));
+    assert.ok(!el.innerHTML.includes('명'));
+    p.update({ ...poll, status: 'closed', shown: true, result: { total: 2, counts: [1, 1] } });
+    assert.ok(el.innerHTML.includes('2명 답함')); assert.strictEqual(el.innerHTML.split('내 답').length - 1, 1);
+});
+
 // ===== 초기 앱 E 줄: 준비와 출제 분리(아스트라 T03 D-T03-5), 감사 AUD-C L4, L5 =====
 const draft = async (t, body) => { const r = await t.teacher(`/lessons/${LID}/drafts`, { op: 'create', ...body }); assert.strictEqual(r.status, 201); return (await r.json()).qid; };
 

@@ -9,20 +9,23 @@ export const KINDS = { choice: '선택형', ox: 'OX', short: '짧은 답' };
 export const SHORT_MAX = 30;
 const OX = ['O', 'X'];
 
-// 공개된 결과를 막대로 그린다(공개 전에는 부르지 않는다)
-export function resultHtml(poll) {
+// 결과를 막대로 그린다. 학생 화면에서는 공개된 뒤에만 부른다.
+//   total: false 면 'n명 답함' 줄을 뺀다(부른 쪽이 따로 크게 보일 때). mine: 내 답(보기 번호 또는 글)에 '내 답' 표시
+export function resultHtml(poll, { total = true, mine } = {}) {
     const r = poll.result;
     if (!r) return '';
+    const sum = total ? `<p class="poll-total">${r.total}명 답함</p>` : '';
+    const tag = on => on ? ' <span class="poll-mine">✓ 내 답</span>' : '';
     if (poll.kind === 'short') {
-        const rows = (r.answers || []).map(a => `<li class="poll-ans"><span>${esc(a.text)}</span><b>${a.count}</b></li>`).join('');
-        return `<div class="poll-result"><p class="poll-total">${r.total}명 답함</p><ul class="poll-anslist">${rows || '<li>답이 없어요.</li>'}</ul></div>`;
+        const rows = (r.answers || []).map(a => `<li class="poll-ans"><span>${esc(a.text)}${tag(a.text === mine)}</span><b>${a.count}명</b></li>`).join('');
+        return `<div class="poll-result">${sum}<ul class="poll-anslist">${rows}</ul></div>`;
     }
     const opts = poll.options || OX, max = Math.max(1, ...r.counts);
     const rows = opts.map((o, i) => {
         const n = r.counts[i] || 0, pct = r.total ? Math.round(n / r.total * 100) : 0;
-        return `<li class="poll-bar"><span class="poll-opt">${esc(o)}</span><span class="poll-track"><span class="poll-fill" style="width:${Math.round(n / max * 100)}%"></span></span><b>${n}명 (${pct}%)</b></li>`;
+        return `<li class="poll-bar"><span class="poll-opt">${esc(o)}${tag(i === mine)}</span><span class="poll-track"><span class="poll-fill" style="width:${Math.round(n / max * 100)}%"></span></span><b>${n}명 (${pct}%)</b></li>`;
     }).join('');
-    return `<div class="poll-result"><p class="poll-total">${r.total}명 답함</p><ul>${rows}</ul></div>`;
+    return `<div class="poll-result">${sum}<ul>${rows}</ul></div>`;
 }
 
 // 같은 요소에 다시 붙일 때(화면 재진입) 앞 붙임의 처리기를 떼어 중복 요청을 막는다
@@ -40,45 +43,62 @@ function claim(el) {
 export function mountStudentPoll(el, ctx, pid, poll) {
     const base = `/lessons/${encodeURIComponent(ctx.lid)}/polls/${encodeURIComponent(pid)}`;
     const life = claim(el);
-    let state = { answered: false, sending: false, msg: '' };
+    // mine: 낸 답(보기 번호 또는 글). text: 적던 글(다시 그려도 사라지지 않게)
+    let state = { answered: false, sending: false, msg: '', mine: undefined, text: '' };
+    const opts = () => poll.options || OX;
     const draw = () => {
         if (!life.alive()) return;
-        const head = `<p class="poll-kind">${esc(KINDS[poll.kind] || '')}</p><h3 class="poll-q">${esc(poll.question)}</h3>`;
-        if (poll.shown) { el.innerHTML = head + resultHtml(poll) + (state.answered ? '<p class="poll-note">내 답을 냈어요.</p>' : ''); return; }
-        if (poll.status !== 'open') { el.innerHTML = head + `<p class="poll-note">마감됐어요. 선생님이 결과를 보여 줄 때까지 기다려요.</p>`; return; }
-        if (state.answered) { el.innerHTML = head + `<p class="poll-note" role="status">답을 냈어요. 선생님이 결과를 보여 줄 때까지 기다려요.</p>`; return; }
+        const head = `<h3 class="poll-q">${esc(poll.question)}</h3>`;
+        const mineText = poll.kind === 'short' ? state.mine : opts()[state.mine];
+        const mine = state.answered && mineText != null ? `<p class="poll-my"><span>✓ 내 답</span> <b>${esc(mineText)}</b></p>` : '';
+        if (poll.shown) {
+            // 결과 안에 '내 답' 표시가 이미 있으면 따로 또 적지 않는다
+            const marked = poll.kind !== 'short' || (poll.result?.answers || []).some(a => a.text === state.mine);
+            el.innerHTML = head + resultHtml(poll, { mine: state.mine }) + (marked ? '' : mine); return;
+        }
+        if (state.answered) { el.innerHTML = head + mine + '<p class="poll-note" role="status">답을 냈어요. 결과를 기다려요.</p>'; return; }
+        if (poll.status !== 'open') { el.innerHTML = head + '<p class="poll-note">답 받기가 끝났어요. 결과를 기다려요.</p>'; return; }
+        const off = state.sending ? 'disabled' : '';
         let body;
         if (poll.kind === 'short') {
-            body = `<form class="poll-short"><label class="sr-only" for="pa-${pid}">답</label>
-<input id="pa-${pid}" class="poll-input" maxlength="${SHORT_MAX}" autocomplete="off" placeholder="${SHORT_MAX}자까지 적어요">
-<button class="btn btn-primary poll-send" type="submit" ${state.sending ? 'disabled' : ''}>내기</button></form>`;
+            body = `<form class="poll-short"><input class="poll-input" type="text" aria-label="답" maxlength="${SHORT_MAX}" autocomplete="off" placeholder="${SHORT_MAX}자까지 적어요" value="${esc(state.text)}" ${off}>
+<button class="btn btn-primary poll-send" type="submit" ${off}>${state.sending ? '내는 중…' : '내기'}</button></form>`;
         } else {
-            body = `<div class="poll-choices" role="group" aria-label="보기">${(poll.options || OX).map((o, i) =>
-                `<button class="btn poll-choice" type="button" data-i="${i}" ${state.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>`;
+            // 짧은 보기(O, X, 번호)는 옆으로 나란히, 긴 보기는 한 줄에 하나씩
+            const size = poll.kind === 'ox' ? ' poll-choices--ox' : opts().every(o => String(o).length <= 3) ? ' poll-choices--tiny' : '';
+            body = `<div class="poll-choices${size}" role="group" aria-label="보기">${opts().map((o, i) =>
+                `<button class="btn poll-choice${state.sending && state.mine === i ? ' is-picked' : ''}" type="button" data-i="${i}" ${off}>${esc(o)}</button>`).join('')}</div>`;
         }
         el.innerHTML = head + body + (state.msg ? `<p class="poll-err" role="alert">${esc(state.msg)}</p>` : '');
     };
+    // 내 답 받아 오기: 새로 고침 뒤 되살리기(수업이 닫혔으면 서버가 409 로 막는다), 다른 창에서 이미 낸 답 보이기
+    const loadMine = () => ctx.call('GET', `${base}/mine`).then(m => {
+        if (!m?.answered) return;
+        state.answered = true; state.mine = m.choice ?? m.text; draw();
+    }).catch(() => {});
     const send = async body => {
         if (state.sending || state.answered || !life.alive()) return;   // 보내는 중 두 번 누름, 이미 낸 뒤 누름
-        state.sending = true; state.msg = ''; draw();
+        state.sending = true; state.msg = ''; state.mine = body.choice ?? body.text; draw();
         try { await ctx.call('POST', `${base}/answer`, body); state.answered = true; }
         catch (e) {
-            if (e?.code === 'already_answered') state.answered = true;
+            if (!state.answered) state.mine = undefined;   // 받아 준 답이 아니므로 '내 답'으로 보이지 않는다
+            if (e?.code === 'already_answered') { state.answered = true; state.mine = undefined; loadMine(); }
             else state.msg = e?.message || '내지 못했어요. 다시 눌러 주세요.';
         }
         state.sending = false; draw();
     };
     el.addEventListener('click', e => { const b = e.target.closest('.poll-choice'); if (b) send({ choice: Number(b.dataset.i) }); }, life.opt);
+    el.addEventListener('input', e => { if (e.target.matches?.('.poll-input')) state.text = e.target.value; }, life.opt);
     el.addEventListener('submit', e => {
         e.preventDefault();
         const v = el.querySelector('.poll-input')?.value.trim();
-        if (!v) { state.msg = '답을 적어 주세요.'; draw(); return; }
+        if (!v) { state.msg = '답을 적어 주세요.'; draw(); el.querySelector('.poll-input')?.focus(); return; }
         send({ text: v.slice(0, SHORT_MAX) });
     }, life.opt);
-    // 새로 고침 뒤 내 답 되살리기(수업이 닫혔으면 서버가 409 로 막는다)
-    ctx.call('GET', `${base}/mine`).then(m => { if (m?.answered) { state.answered = true; draw(); } }).catch(() => {});
+    loadMine();
     draw();
-    return { update(next) { poll = next; draw(); }, destroy: life.off };
+    // 질문 글과 보기는 낸 뒤 바뀌지 않는다. 마감이나 공개로 상태가 달라질 때만 다시 그려 적던 글과 초점을 지킨다
+    return { update(next) { const same = next.status === poll.status && !!next.shown === !!poll.shown; poll = next; if (!same || poll.shown) draw(); }, destroy: life.off };
 }
 
 // 교사: 문항 만들기 양식과 문항 목록(구독 결과를 update 로 받는다)
