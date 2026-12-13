@@ -23,3 +23,7 @@ body:has(.lesson) .toast { top: 70px; bottom: auto; }
 .board-tools .tool[aria-pressed="true"]:not(.tool-swatch) { background: var(--tint); color: var(--ink); outline: 2px solid var(--blue); outline-offset: -2px; }
 /* 학생 판서 도구는 56px(감사 D2) */
 .kid .board-tools .tool, .lesson-body.student ~ * .tool, .student .board-tools .tool { min-height: var(--tap-kid); min-width: var(--tap-kid); }
+
+/* 학생: 선생님이 띄운 퀴즈가 화면 전체를 덮는다 */
+.quiz-cover { position: absolute; inset: 0; z-index: 30; overflow: auto; background: var(--white); }
+.quiz-cover[hidden] { display: none; }

@@ -286,7 +286,7 @@ async function startLesson(room) {
     }
     let run = null;
     const lc = mountLesson({ role: 'teacher', room, lid, api, onExit: () => { try { run?.destroy(); } catch { /* 이미 정리됨 */ } openLesson = null; room.liveLid = ''; api.classSignOut(); roomsView(); } });
-    run = mountRunBar({ lid });   // 초기 앱 핵심: 자료 올리기, 수업 순서, 이전과 다음, 질문 띄우기(docs/MVP.md)
+    run = mountRunBar({ lid, room });   // 초기 앱 핵심: 자료 올리기, 수업 순서, 이전과 다음, 질문 띄우기(docs/MVP.md)
     openLesson = { cleanup() { try { run?.destroy(); } catch { /* 무시 */ } lc.cleanup(); } };
   } catch (e) {
     if (isConsentErr(e)) return;   // 처리기가 이미 동의 화면을 띄웠다. 반 목록으로 덮지 않는다(감사 3차 L1)

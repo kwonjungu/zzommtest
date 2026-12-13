@@ -66,6 +66,32 @@ test('같은 글, 학년, 종류는 캐시로 다시 부르지 않고, 학년이
     } finally { s.close(); }
 });
 
+test('문항 수를 생성 지시와 캐시에 반영하고 기본 10개, 최소 3개, 최대 15개를 적용한다', async () => {
+    const items = Array.from({ length: 16 }, (_, i) => ({ ...goodItems[0], question: `${i + 1}번 문제` }));
+    const s = await setup({ responses: [okResp(items), okResp(items), okResp(items)] });
+    const input = { text: TEXT, grade: 4 };
+    try {
+        for (const count of [2, 16, 3.5, '3', null]) {
+            const r = await s.gen({ ...input, count });
+            assert.strictEqual(r.status, 400);
+            assert.strictEqual(r.body.error, 'bad_count');
+        }
+        assert.strictEqual(s.calls.length, 0);
+        for (const count of [undefined, 3, 15]) {
+            const expected = count ?? 10;
+            const r = await s.gen({ ...input, count });
+            assert.strictEqual(r.status, 200);
+            assert.strictEqual(r.body.items.length, expected);
+            assert.strictEqual(r.body.cached, false);
+            assert.match(s.calls.at(-1).body.messages[0].content, new RegExp(`${expected}개 가운데 쉬움`));
+            const hit = await s.gen({ ...input, count: expected });
+            assert.strictEqual(hit.body.cached, true);
+            assert.deepStrictEqual(hit.body.items, r.body.items);
+        }
+        assert.strictEqual(s.calls.length, 3);
+    } finally { s.close(); }
+});
+
 test('429 too_many_requests 와 5xx, 504 만 최대 2번 다시 시도', async () => {
     const s = await setup({ responses: [errResp(429, 'too_many_requests'), errResp(503, 'internal_server_error'), okResp(goodItems)] });
     try { const r = await s.gen({ text: TEXT, grade: 3 }); assert.strictEqual(r.status, 200); assert.strictEqual(s.calls.length, 3); } finally { s.close(); }

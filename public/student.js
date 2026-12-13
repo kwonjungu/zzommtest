@@ -154,10 +154,37 @@ async function enterLesson(lid) {
     }
   });
   qbox = mountQuestionBox({ lid, sid });
+  const qz = mountQuizBox({ lid, rid: p.rid, sid, no: p.no });
+  const qbDestroy = qbox.destroy; qbox.destroy = () => { qz.destroy(); qbDestroy(); };
 }
 
 // ================= 초기 앱: 선생님이 띄운 질문에 그 자리에서 답하기(docs/MVP.md) =================
 // 수업 문서의 step 이 질문이면 판서 위에 질문 판을 띄우고, 쪽으로 넘어가면 닫는다. 답하는 화면은 E 줄의 question.js.
+// 선생님이 퀴즈를 띄우면 화면 전체를 퀴즈로 덮고, 끝내면 걷는다(수업 문서 quiz)
+function mountQuizBox({ lid, rid, sid, no }) {
+  const host = document.querySelector('.lesson');
+  if (!host) return { destroy() {} };
+  const box = h('section', { class: 'quiz-cover', hidden: true, 'aria-label': '퀴즈' });
+  host.append(box);
+  let off = null, key = '', part = null, gone = false;
+  const close = () => { try { part?.destroy?.(); } catch { /* 무시 */ } part = null; key = ''; box.hidden = true; box.replaceChildren(); };
+  (async () => {
+    try {
+      off = await api.watchDoc(`class_lessons/${lid}`, async l => {
+        const q = l?.quiz, k = q ? `${q.qid}:${q.runId}` : '';
+        if (k === key) return;
+        close(); if (!q || gone) return;
+        key = k; box.hidden = false;
+        const { mountQuizPlay } = await import('./quiz-play.js');
+        if (gone || key !== k) return;
+        part = mountQuizPlay(box, { lid, rid, sid, no, run: q, api });
+      }, () => close());
+      if (gone) off?.();
+    } catch { /* 수업 화면이 따로 알린다 */ }
+  })();
+  return { destroy() { gone = true; try { off?.(); } catch { /* 무시 */ } close(); box.remove(); } };
+}
+
 function mountQuestionBox({ lid, sid }) {
   const host = document.querySelector('.lesson');
   if (!host) return { destroy() {} };

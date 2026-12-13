@@ -268,3 +268,19 @@ test('감사 2차 N5: 수업 토큰 uid 는 고정(교사는 교사와 반, 학�
         assert.strictEqual(s.fb.calls.tokens.at(-1).uid, tokenUid(SID3));
     } finally { s.close(); }
 });
+
+test('수업 상태 quiz: 그 반 회차만 띄우고 null 로 내린다', async () => {
+    const s = await setup();
+    try {
+        const lid = (await s.call('POST', `/rooms/${RID}/lessons`, { teacher: 'u1' })).body.lid;
+        const rid = RID;
+        s.fb.docs.set(`class_rooms/${rid}/quizzes/qabcdefghijkl/runs/nabcdefghijkl`, { mode: 'live' });
+        const st = body => s.call('POST', `/lessons/${lid}/state`, { teacher: 'u1', body });
+        assert.strictEqual((await st({ quiz: { qid: 'qabcdefghijkl', runId: 'nzzzzzzzzzzzz', mode: 'live' } })).status, 404);
+        assert.strictEqual((await st({ quiz: { qid: 'qabcdefghijkl', runId: 'nabcdefghijkl', mode: 'cards' } })).status, 400);
+        assert.strictEqual((await st({ quiz: { qid: 'qabcdefghijkl', runId: 'nabcdefghijkl', mode: 'live' } })).status, 200);
+        assert.deepStrictEqual(s.fb.docs.get(`class_lessons/${lid}`).quiz, { qid: 'qabcdefghijkl', runId: 'nabcdefghijkl', mode: 'live' });
+        assert.strictEqual((await st({ quiz: null })).status, 200);
+        assert.strictEqual(s.fb.docs.get(`class_lessons/${lid}`).quiz, null);
+    } finally { s.close(); }
+});
