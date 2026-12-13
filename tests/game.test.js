@@ -208,3 +208,54 @@ on('수업이 닫히면 답을 받지 않고, Redis 키는 정리 목록에 오�
     const reg = await c.redis.hgetall(`class:lessonkeys:${LID}`);
     assert.deepStrictEqual(Object.keys(reg).sort(), [G.gameKey(LID, c.gid), G.itemsKey(LID, c.gid)]);
 });
+
+// ---- 감사 2회차 고침(AUD-7446e64a): B-M1, C-L1, F2-2 ----
+on('B-M1 땅따먹기 개인전: 판 문서와 최근 소식에 별명과 땅 자리의 연결이 없다', { n: 4 }, async c => {
+    await c.open({ kind: 'land', mode: 'solo' });
+    for (let no = 1; no <= 4; no++) { await c.answer(no); await c.act(no, { pick: 'grow' }); }
+    c.clock.add(2000); await c.call(`/${c.gid}/tick`, {}, T1);
+    const b = c.board();
+    assert.strictEqual(b.names, undefined, '땅 주인 별명 목록이 없다');
+    assert.ok(b.recent.length >= 1);
+    for (const f of b.recent) { assert.strictEqual(f.at, undefined, '소식에 땅 자리가 없다'); assert.strictEqual(f.ix, undefined, '소식에 땅 주인 번호가 없다'); }
+    for (const t of b.top) assert.strictEqual(t.ix, undefined, '순위표에 땅 주인 번호가 없다');
+    assert.ok((await c.me(1)).world.own >= 0, '학생은 자기 땅을 안다');
+});
+on('B-M1 팀전은 팀 이름과 자리를 그대로 쓴다', { n: 4 }, async c => {
+    await c.open({ kind: 'land', mode: 'team', teams: 2 });
+    await c.answer(1); await c.act(1, { pick: 'grow' }); c.clock.add(2000); await c.call(`/${c.gid}/tick`, {}, T1);
+    assert.ok(c.board().recent.some(f => Array.isArray(f.at) && f.t >= 0));
+});
+
+on('C-L1 두 기기에서 판을 동시에 열어도 판 문서는 한 판만 따르고, 밀려난 판은 시작하지 못한다', {}, async c => {
+    const two = await Promise.all([c.call('', { items: ITEMS }, T1), c.call('', { items: ITEMS }, T1)]);
+    const ok = two.filter(r => r.status === 201), doc = c.game();
+    assert.ok(ok.length >= 1); assert.ok(ok.some(r => r.body.gid === doc.gid));
+    for (let no = 1; no <= 4; no++) for (const r of ok) await c.call(`/${r.body.gid}/join`, {}, st(no));
+    const old = ok.find(r => r.body.gid !== doc.gid);
+    if (old) {
+        const s = await c.call(`/${old.body.gid}/control`, { op: 'start', kind: 'boat', mode: 'solo', minutes: 3 }, T1);
+        assert.strictEqual(s.status, 409); assert.strictEqual(s.body.error, 'game_replaced');
+        assert.strictEqual(c.game().gid, doc.gid); assert.strictEqual(c.game().status, 'ready', '판 문서에 다른 판 상태가 섞이지 않는다');
+        assert.strictEqual(c.board().gid, doc.gid, '판 그림도 지금 판 것');
+    }
+    const s = await c.call(`/${doc.gid}/control`, { op: 'start', kind: 'boat', mode: 'solo', minutes: 3 }, T1);
+    assert.strictEqual(s.status, 200); assert.strictEqual(c.game().status, 'run');
+    assert.strictEqual((await c.call(`/${doc.gid}/join`, {}, st(1))).body.me.status, 'run', '학생이 대기에 갇히지 않는다');
+});
+on('C-L1 옛 판의 늦은 쓰기는 새 판 문서를 덮지 않는다', {}, async c => {
+    await c.open(); const first = c.gid;
+    await c.ctl({ op: 'end' });
+    const r = await c.call('', { items: ITEMS }, T1); assert.strictEqual(r.status, 201);
+    c.gid = first; await c.ctl({ op: 'end' });   // 옛 창에서 끝내기를 또 누름
+    c.clock.add(3000); await c.call(`/${first}/tick`, {}, T1);
+    assert.strictEqual(c.game().gid, r.body.gid); assert.strictEqual(c.game().status, 'ready'); assert.strictEqual(c.board().gid, r.body.gid);
+});
+
+test('F2-2 학생 화면 다시 묻기: 3초에서 두 배씩 30초까지, 판을 잃었거나 자리가 다 찼으면 멈춘다', async () => {
+    const m = await import('../public/game-play.js');
+    assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 9].map(m.retryWait), [3000, 6000, 12000, 24000, 30000, 30000, 30000]);
+    for (const code of ['game_lost', 'full']) assert.strictEqual(m.giveUp({ status: code === 'full' ? 409 : 503, code }), true);
+    for (const e of [{ status: 503, code: 'redis_down' }, { status: 0, code: 'network' }, { status: 503, code: 'busy' }, { status: 500 }]) assert.strictEqual(m.giveUp(e), false);
+    assert.strictEqual(m.giveUp({ status: 401, code: 'pass_revoked' }), true);
+});

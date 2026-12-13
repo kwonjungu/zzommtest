@@ -11,8 +11,8 @@ const TOWER = 'M-17 15V-13H-10V-7H-4V-13H4V-7H10V-13H17V15Z';
 function hexMap(box, W, { team, own = -1 }) {
     const svg = document.createElementNS(NS, 'svg'), at = i => { const x = i % W, y = (i - x) / W; return [x * HW + (y % 2) * HW / 2, y * R * 1.5]; };
     svg.setAttribute('class', 'gl-map'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '땅 지도');
-    svg.innerHTML = '<g class="gl-base"></g><g class="gl-top"></g><g class="gl-names"></g>';
-    const [base, top, names] = svg.children, cells = []; box.appendChild(svg);
+    svg.innerHTML = '<g class="gl-base"></g><g class="gl-top"></g>';
+    const [base, top] = svg.children, cells = []; box.appendChild(svg);
     let cur = [];
     const who = c => ABC.indexOf(c[0]);
     const face = c => {
@@ -24,7 +24,7 @@ function hexMap(box, W, { team, own = -1 }) {
     };
     const fill = c => c[0] === '.' ? '#FBF1D6' : team ? TEAMS[who(c)].c : own < 0 ? SOLO[who(c) % SOLO.length] : who(c) === own ? '#FFC83D' : '#DDD3EE';
     return {
-        set(map, labels) {
+        set(map) {
             const next = [], first = !cells.length; for (let i = 1; i < map.length; i += 2) next.push(map.slice(i, i + 2));
             if (first) {
                 let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
@@ -44,14 +44,6 @@ function hexMap(box, W, { team, own = -1 }) {
                 if (!first) move(g, turned ? [{ transform: 'scale(.2) rotate(-50deg)' }, { transform: 'scale(1.35) rotate(0)', offset: .6 }, { transform: 'scale(1)' }] : [{ transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 560 });
             });
             cur = next;
-            if (!labels) return;
-            // 개인전: 땅 덩어리 가운데쯤에 주인 별명
-            const by = new Map(); next.forEach((c, i) => { const k = who(c); if (k >= 0 && cells[i]) { if (!by.has(k)) by.set(k, []); by.get(k).push(at(i)); } });
-            names.innerHTML = [...by].map(([k, ps]) => {
-                const cx = ps.reduce((a, p) => a + p[0], 0) / ps.length, cy = ps.reduce((a, p) => a + p[1], 0) / ps.length;
-                const [x, y] = ps.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy))[0];
-                return `<text x="${x}" y="${y + 2}">${esc((labels[k] || '').slice(0, 6))}</text>`;
-            }).join('');
         },
         point(i) { const p = svg.createSVGPoint(); [p.x, p.y] = at(i); const q = p.matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; },
         flash(is) { is.forEach((i, k) => cells[i] && move(cells[i], [{ transform: 'scale(1)' }, { transform: 'scale(1.7)' }, { transform: 'scale(1)' }], { duration: 620, delay: 140 + k * 90 })); }
@@ -81,8 +73,9 @@ export default {
         const island = el.querySelector('.gl-island'), air = el.querySelector('.gl-air');
         let map = null, seen = null, dead = false;
         const tag = f => {   // 바뀐 자리에서 별명이 떠오른다
-            const i = f.at?.[0]; if (i === undefined || !map || dead) return;
-            const s = air.getBoundingClientRect(), [x, y] = map.point(i), d = document.createElement('div');
+            if (!map || dead) return;
+            // 팀전은 바뀐 칸에서, 개인전은 자리를 모르므로(감사 B-M1) 섬 위쪽 아무 데서나 떠오른다
+            const s = air.getBoundingClientRect(), i = f.at?.[0], [x, y] = i === undefined ? [s.left + s.width * (.15 + Math.random() * .7), s.top + 90 + Math.random() * 60] : map.point(i), d = document.createElement('div');
             d.className = 'gl-tag'; d.innerHTML = `<b>${esc(f.n)}</b> +${f.v}`;
             if (f.t >= 0) { d.style.setProperty('--t', TEAMS[f.t].c); d.style.setProperty('--ti', TEAMS[f.t].ink); }
             air.appendChild(d);
@@ -95,7 +88,7 @@ export default {
                 if (!b.map) return;
                 const team = game.mode === 'team';
                 if (!map) map = hexMap(island, b.W, { team });
-                map.set(b.map, team ? null : b.names);
+                map.set(b.map);   // 개인전도 지도에 별명을 그리지 않는다(감사 B-M1). 위 다섯 순위표만 별명
                 const fresh = seen === null ? [] : (b.recent || []).filter(f => f.what && f.i > seen);
                 seen = b.recent?.length ? b.recent[b.recent.length - 1].i : seen ?? 0;
                 fresh.slice(-6).forEach((f, k) => setTimeout(() => { if (dead) return; tag(f); sfx.play(f.foe !== undefined ? 'take' : 'bloop'); }, k * 220));

@@ -6,9 +6,13 @@
 import { esc, ART, EVENTS, teamTag, makeSound, soundIcon, move, confetti, clock, sleep } from './game-kit.js';
 import { GAMES } from './game-host.js';
 
+// 다시 묻기(감사 F2-2): 3초에서 두 배씩 늘려 30초까지. 판을 잃었거나(game_lost) 자리가 다 찼거나(full) 들어갈 수 없으면(401, 403) 멈춘다
+export const retryWait = n => Math.min(30000, 3000 * 2 ** n);
+export const giveUp = e => [401, 403].includes(e?.status) || ['game_lost', 'full'].includes(e?.code);
+
 export function mountGamePlay(el, { lid, gid: fixed = '', api }) {
     const sfx = makeSound(false), offs = [];
-    let game = null, me = null, gen = 0, dead = false, skew = 0, phase = '', busy = false, evId = null, shown = '', lateAt = 0;
+    let fails = 0, game = null, me = null, gen = 0, dead = false, skew = 0, phase = '', busy = false, evId = null, shown = '', lateAt = 0;
     const root = document.createElement('div'); root.className = 'gp';
     root.innerHTML = `<header class="gp-top"><span class="gp-who"></span><b class="gp-score"></b><span class="gp-time" role="timer"></span><button type="button" class="gp-sound" aria-label="소리 켜기">${soundIcon(false)}</button></header><div class="gp-lift"></div><div class="gp-chip" role="status" hidden></div><main class="gp-main"></main><div class="gp-cover" hidden></div>`;
     el.replaceChildren(root);
@@ -19,7 +23,7 @@ export function mountGamePlay(el, { lid, gid: fixed = '', api }) {
             const t0 = Date.now();
             try { const r = await api.studentCall('POST', `/lessons/${encodeURIComponent(lid)}/games/${game.gid}/${path}`, body); if (r.me?.at) skew = r.me.at - (t0 + Date.now()) / 2; return r; }
             // 끊김과 붐빔은 같은 요청을 다시 보낸다. 서버가 두 번 세지 않는다
-            catch (e) { if (i >= 4 || ![0, 429, 503].includes(e.status)) throw e; await sleep(500 + i * 600 + Math.random() * 400); if (dead) throw e; }
+            catch (e) { if (i >= 4 || giveUp(e) || ![0, 429, 503].includes(e.status)) throw e; await sleep(500 + i * 600 + Math.random() * 400); if (dead) throw e; }
         }
     };
 
@@ -83,9 +87,11 @@ export function mountGamePlay(el, { lid, gid: fixed = '', api }) {
         catch (e) {
             if (g !== gen || dead) return;
             if (e.code === 'ended') { screen('jjumi-joy', '게임이 끝났어요', '다음 판에 함께해요'); return; }
-            screen('jjumi-oops', esc(e.message || '잠시 뒤 다시 할게요')); if (![401, 403].includes(e.status)) sync(3000); return;
+            if (giveUp(e)) { screen('jjumi-oops', esc(e.message || '게임에 들어갈 수 없어요'), '선생님께 알려 주세요'); return; }
+            screen('jjumi-oops', esc(e.message || '잠시 뒤 다시 할게요')); sync(retryWait(fails++)); return;
         }
         if (g !== gen || dead) return;
+        fails = 0;
         paintTop(); paintChip();
         if (me.status === 'ready') return screen('jjumi-joy', `${esc(me.nick)}, 반가워요!`, '선생님이 곧 시작해요');
         if (me.status === 'end') return drawEnd();

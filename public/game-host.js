@@ -77,7 +77,7 @@ export function mountGameHost(el, { lid, api, onEnd, items = null, title = '' })
         const ol = root.querySelector('.gh-rank'); if (!ol) return;
         const g = GAMES[game.kind], team = game.mode === 'team';
         const list = team ? board.lanes.map((v, i) => ({ key: 't' + i, v, html: teamTag(i, 28), txt: g.lane(v) })).sort((a, b) => b.v - a.v)
-            : (board.top || []).map(t => ({ key: 'p' + t.ix, html: `<span class="gh-nick">${esc(t.nick)}</span>`, txt: `${t.sc}${g.unit}` }));
+            : (board.top || []).map(t => ({ key: 'p' + t.nick, html: `<span class="gh-nick">${esc(t.nick)}</span>`, txt: `${t.sc}${g.unit}` }));
         const left = new Set(rows.keys());
         list.forEach((x, i) => {
             let li = rows.get(x.key);
