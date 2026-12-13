@@ -156,7 +156,7 @@ test('seatStates: 접속, 끊김, 나감, 안 들어옴과 살필 표시', async
     });
     assert.deepStrictEqual(states.map(s => s.conn), ['online', 'online', 'stale', 'left', 'never']);
     assert.deepStrictEqual(states[0].alerts, ['손 1']);
-    assert.deepStrictEqual(states[1].alerts, ['이탈', '다른 쪽']);
+    assert.deepStrictEqual(states[1].alerts, ['다른 화면', '다른 쪽']);
     assert.deepStrictEqual(states[2].alerts, ['손 2']);   // 끊긴 학생은 이탈과 쪽은 보지 않지만 손은 보인다
     const sum = S.seatSummary(states);
     assert.strictEqual(sum.online, 2); assert.deepStrictEqual(sum.absent, [4, 5]); assert.strictEqual(sum.hands, 2);

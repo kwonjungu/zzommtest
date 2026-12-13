@@ -1,1 +1,16 @@
-/* 화면 묶음: board (style.css 다음에 읽힌다) */
+/* 화면 묶음: board — 수업 화면 틀, 판서, 학생 화면 (style.css 다음에 읽힌다) */
+/* 수업 중에는 맨 위 이름 막대를 감춰 자료를 키운다 */
+body:has(.lesson) .topbar { display: none; }
+.lesson { height: 100vh; height: 100dvh; }
+.board-wrap { position: relative; }
+.view-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none; font-size: var(--fs-kid); }
+.view-state button { pointer-events: auto; }
+.board-tools { align-items: center; gap: 4px; padding: 6px 10px; }
+.board-tools .tool { padding: 6px 12px; }
+.board-tools .tool-swatch { min-width: 44px; padding: 6px; background: transparent; }
+.board-tools .tool-swatch[aria-pressed="true"] { background: var(--tint); outline: 2px solid var(--blue); outline-offset: -2px; }
+.lesson:has(.board-tools) .toast { bottom: 76px; }
+/* 알림은 아래 이전, 다음을 가리지 않게 자료 위쪽에 */
+body:has(.lesson) .toast { top: 70px; bottom: auto; }
+/* 학생 질문 판은 아래쪽에: 위에 자료가 보이게 */
+.question-box { top: auto; bottom: 12px; max-height: calc(100% - 84px); z-index: 12; }

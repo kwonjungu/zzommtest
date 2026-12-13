@@ -210,6 +210,19 @@ async function mountBoard(el, ctx) {
   // 404(그 쪽에 자료 없음, 빈 판서 쪽)는 흰 바탕. 그림의 실제 비율로 판서판 비율을 맞춘다.
   // 쪽 전체가 화면에 들어오게 종이 폭을 비율에 맞춘다(style.css .board-canvas 의 --ar)
   function setRatio(a) { canvas.style.setProperty('--ar', String(a)); board.setAspect?.(a); }
+  // 자료 상태: 늦으면 '불러오는 중', 못 받으면 '다시 받기'. 학생 화면 상태는 접속 신호로 선생님 좌석표에 알린다(아스트라 D2 Q5)
+  const viewText = h('p', {}), again = h('button', { class: 'btn-primary', type: 'button', onclick: () => { bgKey = ''; loadBackground(); } }, '다시 받기');
+  const viewBox = h('div', { class: 'view-state', role: 'status', hidden: true }, viewText, again);
+  wrap.append(viewBox);
+  let viewTimer = 0;
+  function setView(v) {
+    clearTimeout(viewTimer);
+    const was = ctx.view; ctx.view = v;
+    again.hidden = v !== 'fail';
+    viewText.textContent = v === 'fail' ? '자료를 받지 못했어요.' : '자료를 불러오는 중이에요.';
+    if (v === 'loading') viewTimer = setTimeout(() => { if (ctx.view === 'loading') viewBox.hidden = false; }, 700); else viewBox.hidden = v === 'ok';
+    if ((v === 'fail') !== (was === 'fail')) ctx.onView?.();   // 못 받거나 다시 받았을 때만 바로 알린다
+  }
   async function loadBackground() {
     // 빈 수업의 1쪽과 자료를 띄운 1쪽은 번호가 같다. 공개 여부까지 견줘야 자료를 올린 뒤 그림을 받는다
     const open = Array.isArray(lesson?.revealed) && lesson.revealed.includes(page);
@@ -222,22 +235,23 @@ async function mountBoard(el, ctx) {
     board.setBackground(null);
     if (bgUrl) { URL.revokeObjectURL(bgUrl); bgUrl = ''; }
     let blob = null;
+    setView(open ? 'loading' : 'ok');
     if (open) try {
       if (typeof api.pageBlob === 'function') blob = await api.pageBlob(lid, page);
       else if (typeof api.pageUrl === 'function' && typeof api.fetchBlob === 'function') blob = await api.fetchBlob(api.pageUrl(lid, page));
     } catch (e) { if (e?.status && e.status !== 404) console.warn('[lesson] 쪽 그림', e); blob = null;
       if (isRetry(e) || e.status === 429) setTimeout(() => { if (gen === bgGen && !destroyed) { bgKey = ''; loadBackground(); } }, Math.min(30000, 3000 * 2 ** bgFails++)); }   // 끊김이면 잠시 뒤 다시. 3초에서 두 배씩 최대 30초(F-7 과 같은 까닭)
     if (gen !== bgGen || destroyed) return;   // 그사이 쪽이 바뀜
-    if (!blob) { setRatio(0.75); return; }
+    if (!blob) { setRatio(0.75); if (open) setView('fail'); return; }
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {
       if (gen !== bgGen || destroyed) { URL.revokeObjectURL(url); return; }
       bgUrl = url;
       if (img.naturalWidth > 0) setRatio(img.naturalHeight / img.naturalWidth);
-      board.setBackground(img);
+      board.setBackground(img); bgFails = 0; setView('ok');
     };
-    img.onerror = () => { URL.revokeObjectURL(url); };
+    img.onerror = () => { URL.revokeObjectURL(url); if (gen === bgGen) setView('fail'); };
     img.src = url;
   }
   function onDenied(e, kind) { if (kind === 'other') toast('실시간 연결이 잠깐 끊겼어요.'); }
@@ -265,7 +279,7 @@ async function mountBoard(el, ctx) {
 
   return {
     destroy() {
-      destroyed = true;
+      destroyed = true; clearTimeout(viewTimer);
       offLesson?.();
       for (const off of [offMain, offPage, offShown]) try { off?.(); } catch { /* 무시 */ }
       if (bgUrl) { URL.revokeObjectURL(bgUrl); bgUrl = ''; }
@@ -335,8 +349,10 @@ async function mountStudentBar(el, ctx) {
     send: body => api.studentCall('POST', `${path}/heartbeat`, body),
     beaconUrl: `/api${path}/heartbeat`,
     pass: api.passValue(),
-    getPage: () => drawPage(ctx.lesson)
+    getPage: () => drawPage(ctx.lesson),
+    getExtra: () => (ctx.view === 'fail' ? { noImg: true } : {})
   });
+  ctx.onView = () => hb.beat();
   let up = false;
   const hand = h('button', { class: 'btn-primary hand-btn', type: 'button' }, '✋ 손들기');
   hand.addEventListener('click', async () => {
@@ -413,6 +429,12 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
   topRight();
 
   // ---- 수업 문서 듣기 ----
+  // 저절로 닫히기 15분 전과 5분 전에 선생님께 알린다
+  let closeAt = 0, warned = 99;
+  const warn = isT ? setInterval(() => {
+    const left = Math.ceil((closeAt - Date.now()) / 60000), step = left <= 5 ? 5 : left <= 15 ? 15 : 99;
+    if (closeAt && left > 0 && step < warned) { warned = step; toast(`${left}분 뒤 수업이 저절로 닫혀요. 이어 하려면 닫고 새로 열어 주세요.`); }
+  }, 20000) : 0;
   let off = null, closed = false, done = false;   // done: 화면을 정리했음. 그 뒤 늦게 열린 구독과 모듈은 바로 닫는다(F-8)
   const parts = [];
   const add = async (el, mount, label) => {
@@ -427,6 +449,7 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
         current = l;
         if (!l) return;
         status.textContent = l.closeAt ? `${kstText(l.closeAt)}에 저절로 닫혀요` : '';
+        closeAt = l.closeAt || 0;
         overlay.hidden = isT || !l.attention;
         if (l.status === 'ended' && !isT) ended();
         for (const fn of listeners) { try { fn(l); } catch { /* 모듈 오류는 틀을 멈추지 않는다 */ } }
@@ -450,7 +473,7 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
     onExit?.(denied ? 'denied' : 'ended');
   }
   function cleanup() {
-    gone.abort();
+    gone.abort(); clearInterval(warn);
     if (done) return; done = true;
     try { off?.(); } catch { /* 무시 */ }
     for (const p of parts) try { p?.destroy?.(); } catch { /* 무시 */ }

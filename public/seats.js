@@ -21,7 +21,8 @@ export function seatStates({ seats, people = {}, hands = [], nicks = {}, teacher
       else conn = 'stale';
     }
     const alerts = [];
-    if (conn === 'online' && p.hidden) alerts.push('이탈');
+    if (conn === 'online' && p.noImg) alerts.push('자료 안 뜸');
+    if (conn === 'online' && p.hidden) alerts.push('다른 화면');
     if (conn === 'online' && teacherPage !== null && Number.isInteger(p.page) && p.page !== teacherPage) alerts.push('다른 쪽');
     const handIdx = handOrder.indexOf(no);
     if (handIdx >= 0) alerts.push(`손 ${handIdx + 1}`);
@@ -70,7 +71,7 @@ export function renderSeats(container, input) {
 // ---- 학생 화면: 접속 신호 ----
 // send(body) → Promise (헤더 붙여 POST), beaconUrl: heartbeat 주소, pass: 출입증(sendBeacon 은 헤더가 없어 본문에 싣는다)
 // getPage() → 지금 쪽 번호
-export function startHeartbeat({ send, beaconUrl, pass, getPage = () => null, doc = globalThis.document, win = globalThis.window,
+export function startHeartbeat({ send, beaconUrl, pass, getPage = () => null, getExtra = () => ({}), doc = globalThis.document, win = globalThis.window,
   nav = globalThis.navigator, setT = setTimeout, clearT = clearTimeout, setI = setInterval, clearI = clearInterval, now = Date.now }) {
   let last = -Infinity, inFlight = false, visTimer = 0, stopped = false;
   const hidden = () => doc?.visibilityState === 'hidden';
@@ -81,7 +82,7 @@ export function startHeartbeat({ send, beaconUrl, pass, getPage = () => null, do
       return;
     }
     inFlight = true; last = now();
-    try { await send({ page: getPage(), hidden: hidden() }); } catch { /* 다음 주기에 다시 */ } finally { inFlight = false; }
+    try { await send({ page: getPage(), hidden: hidden(), ...getExtra() }); } catch { /* 다음 주기에 다시 */ } finally { inFlight = false; }
   };
   const onVis = () => {                            // 이탈과 복귀를 5초 묶어 마지막 상태만
     if (visTimer) clearT(visTimer);
