@@ -201,3 +201,51 @@ test('L13: 자리가 모자라도 다른 선생님 것이나 사본을 만드는
     assert.strictEqual(r.status, 409); assert.strictEqual(r.body.left, 20);
     assert.strictEqual(assetKeys(s).length, 2); assert.strictEqual(usedPages(s), 180);
 }));
+
+// ---- L12 지난 수업 문서 사본 실패 ----
+// 쪽이 많은 문서가 있는 지난 수업과 새 수업. copy 는 쪽마다 조금 걸리게 해 실제처럼 겹치게 한다
+async function copySetup(s, pages = 60) {
+    const old = s.lid, aid = 'aoldoldoldold', dir = `class/${RID}/${old}/${aid}/`;
+    s.fb.docs.set(`class_lessons/${old}/assets/${aid}`, { name: '옛 문서', pages, kind: 'pdf', status: 'ready', at: 1 });
+    for (let n = 1; n <= pages; n++) for (const k of ['p', 't']) await s.storage.put(`${dir}${k}${n}.webp`, webp(10, 10), 'image/webp');
+    await s.call('POST', `/lessons/${old}/close`, { body: {} });
+    s.lid = (await s.call('POST', `/rooms/${RID}/lessons`)).body.lid;
+    const real = s.storage.copy, st = { calls: 0, running: 0, dir };
+    s.storage.copy = async (a, b) => { st.calls++; st.running++; try { await new Promise(r => setTimeout(r, 5 + (st.calls % 7) * 5)); return await real(a, b); } finally { st.running--; } };
+    st.go = () => s.call('POST', `/lessons/${s.lid}/assets/copy`, { body: { fromLid: old, assetId: aid } });
+    st.left = () => [...s.storage.objects.keys()].filter(k => k.startsWith(`class/${RID}/${s.lid}/`));
+    return st;
+}
+const settle = () => new Promise(r => setTimeout(r, 120));
+
+test('L12: 사본을 만들다 한 쪽이 실패하면 남은 복사를 멈추고, 하던 복사가 끝난 뒤 정리해 그림을 남기지 않는다', run(async s => {
+    const c = await copySetup(s);
+    s.storage.objects.delete(`${c.dir}p3.webp`);
+    const r = await c.go();
+    assert.strictEqual(r.status, 404); assert.strictEqual(r.body.error, 'no_file');
+    assert.strictEqual(c.running, 0, '응답한 뒤에도 복사가 돌고 있다');
+    assert.ok(c.calls <= 40, `120번 가운데 ${c.calls}번 복사함`);
+    await settle();
+    assert.deepStrictEqual(c.left(), []); assert.deepStrictEqual(assetKeys(s), []); assert.strictEqual(usedPages(s), 0);
+}));
+
+test('L12: 정리하다 파일을 못 지우면 할당은 돌려주고, 문서를 남겨 다음에 지운다', run(async s => {
+    const c = await copySetup(s, 20), rm = s.storage.remove;
+    s.storage.objects.delete(`${c.dir}p20.webp`);
+    s.storage.remove = async () => { throw Object.assign(new Error('x'), { status: 503 }); };
+    assert.strictEqual((await c.go()).status, 404);
+    assert.strictEqual(usedPages(s), 0);
+    assert.ok(c.left().length > 0);
+    assert.deepStrictEqual(assetKeys(s).map(k => s.fb.docs.get(k).status), ['dropped']);
+    s.storage.remove = rm;
+    assert.strictEqual((await s.call('POST', `/lessons/${s.lid}/assets`, { body: { name: '새 자료', pages: 1, kind: 'pdf' } })).status, 201);
+    assert.deepStrictEqual(c.left(), []); assert.strictEqual(usedPages(s), 1); assert.strictEqual(assetKeys(s).length, 1);
+}));
+
+test('L12: copyPages 는 처음 난 오류를 던지고, 성공하면 미리보기 번호를 돌려준다(준비함 옮기기와 함께 씀)', async () => {
+    let running = 0;
+    const st = { copy: async from => { running++; await new Promise(r => setTimeout(r, from === 'p1' ? 1 : 20)); running--; if (from === 'p1') throw new Error('첫 오류'); if (from === 'p5') throw new Error('나중 오류'); return from !== 't2'; } };
+    await assert.rejects(M.copyPages(st, 30, (n, t) => (t ? 't' : 'p') + n, () => 'x'), /첫 오류/);
+    assert.strictEqual(running, 0);
+    assert.deepStrictEqual(await M.copyPages({ copy: async from => from !== 't2' }, 4, (n, t) => (t ? 't' : 'p') + n, () => 'x'), [1, 3, 4]);
+});
