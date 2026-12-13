@@ -31,7 +31,7 @@ app.set('trust proxy', true);
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'zzoom-class', region: 'dev-fake' }));
 // 화면이 Firebase 를 초기화할 수 있게 모양만 맞춘 설정(실제 프로젝트가 아님)
 app.get('/api/config', (req, res) => res.json({ apiKey: 'dev-fake-key', authDomain: 'localhost', projectId: 'dev-fake', appId: '1:0:web:0', storageBucket: '', messagingSenderId: '0' }));
-for (const m of ['../lib/rooms', '../lib/lessons', '../lib/strokes', '../lib/people', '../lib/polls', '../lib/plan', '../lib/materials', ...(process.env.CLASS_FEATURES || '').split(',').filter(f => f === 'quiz').flatMap(() => ['../lib/quiz', '../lib/quiz-gen', '../lib/game'])]) app.use('/api', require(m).createRouter(deps));
+for (const m of ['../lib/rooms', '../lib/lessons', '../lib/strokes', '../lib/people', '../lib/polls', '../lib/plan', '../lib/materials', '../lib/prep', ...(process.env.CLASS_FEATURES || '').split(',').filter(f => f === 'quiz').flatMap(() => ['../lib/quiz', '../lib/quiz-gen', '../lib/game'])]) app.use('/api', require(m).createRouter(deps));
 app.use('/api', require('../server').errorHandler);
 app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
 // ---- Firebase SDK 흉내(화면 점검용) ----
