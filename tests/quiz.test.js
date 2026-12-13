@@ -6,7 +6,7 @@ const express = require('express');
 const { createFakeFb } = require('./fakes/fake-fb');
 const { createFakeRedis } = require('./fakes/fake-redis');
 const { createFakeAuth } = require('./fakes/fake-auth');
-const { createRouter, keyKey, ballotKey } = require('../lib/quiz');
+const { createRouter, keyKey, ballotKey, LIMIT, CLAIM_MS = 30000 } = require('../lib/quiz');
 const { assertLessonWritable, AUTO_CLOSE_MS } = require('../lib/lessons');
 
 const RID = 'rabcdefghijk1', RID2 = 'rzzzzzzzzzzz2', LID = 'labcdefghijk1';
@@ -450,5 +450,204 @@ test('T02: 문항 만들기(quiz-gen) 형식(mc4, question, 정답 글, 낱말 �
         assert.strictEqual(items[0].type, 'mc'); assert.strictEqual(items[0].answer, 2); assert.strictEqual(items[0].q, '꼭짓점 수는?');
         assert.strictEqual(items[1].type, 'ox');
         assert.strictEqual(items[2].type, 'pair'); assert.strictEqual(items[2].pairs.length, 3);
+    } finally { c.close(); }
+});
+
+// ===== 감사 AUD-b554cea8-r1 결함(C1~C3, F-1~F-3, F-9) =====
+const act = (qid, runId, what) => `/rooms/${RID}/quizzes/${qid}/runs/${runId}/${what}`;
+const stuP = (qid, runId, sid) => `${runP(qid, runId)}/students/${sid}`;
+const tick = ms => new Promise(r => setTimeout(r, ms));
+// 한 번만 실패하는 결과 문서 저장
+function failResultOnce(c, path) {
+    let left = 1;
+    c.fb.hooks.beforeWrite = async (op, paths) => { if (left && paths.includes(path)) { left = 0; throw new Error('저장 실패 흉내'); } };
+}
+
+for (const how of ['교사 일찍 마감', '마감 시각 지남']) {
+    test(`C1: 접수 뒤 결과 저장이 실패하고 재전송 전에 마감돼도(${how}) 답이 점수에 남는다`, async () => {
+        const c = await setup();
+        try {
+            const qid = await makeQuiz(c), runId = await selfRun(c, qid, 60000);
+            assert.strictEqual((await c.call('POST', ans(qid, runId), { idx: 1, answer: 'X', reqId: 'c1-s3-001' }, st(3, S3))).status, 200);
+            failResultOnce(c, stuP(qid, runId, S3));
+            assert.strictEqual((await c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'c1-s3-000' }, st(3, S3))).status, 500);
+            const at = c.clock.now();
+            if (how === '마감 시각 지남') { c.clock.add(60001); assert.strictEqual((await c.call('POST', act(qid, runId, 'sync'), {}, st(4, S4))).status, 200); }
+            else assert.deepStrictEqual((await c.call('POST', act(qid, runId, 'reveal'), {}, T1)).body, { closed: true });
+            const doc = c.fb.docs.get(stuP(qid, runId, S3));
+            assert.deepStrictEqual(doc.answers[0], { a: '1', ok: true, at }, '원표의 답이 결과 문서에 없음');
+            assert.strictEqual(doc.answers[1].ok, false);
+            assert.strictEqual(doc.score, 1); assert.strictEqual(doc.no, 3);
+            assert.strictEqual(doc.reveal.length, 3);
+        } finally { c.close(); }
+    });
+}
+
+test('C2: 마감 전에 출발한 답이 교사 공개 뒤에 닿으면 받음이 아니라 409(받음이면 반드시 점수에 들어감)', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await liveRun(c, qid, 30);
+        await c.call('POST', act(qid, runId, 'next'), { from: -1 }, T1);
+        c.clock.add(5000);
+        await c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'c2-s4-001' }, st(4, S4));
+        const real = c.redis.eval.bind(c.redis);
+        let release, arrived;
+        const gate = new Promise(r => { release = c.release = r; }), waiting = new Promise(r => { arrived = r; });
+        c.redis.eval = async (script, keys, args) => { if (/^-- cq:answer/.test(script) && args[1] === 'c2-s3-001') { arrived(); await gate; } return real(script, keys, args); };
+        const late = c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'c2-s3-001' }, st(3, S3));
+        await waiting;
+        c.clock.add(1000);
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'reveal'), {}, T1)).status, 200);
+        release();
+        const r = await late;
+        assert.strictEqual(r.status, 409, r.raw); assert.strictEqual(r.body.error, 'closed');
+        // 마감 전에 받은 답의 재전송은 그대로 처음 결과
+        const again = await c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'c2-s4-001' }, st(4, S4));
+        assert.deepStrictEqual(again.body, { accepted: true, again: true });
+    } finally { c.release?.(); c.close(); }
+});
+
+test('C3: 넘기기 중 장애로 차지 표시가 남아도 시간이 지나면 다시 넘길 수 있고 점수도 그대로', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await liveRun(c, qid, 30), rp = runP(qid, runId);
+        await c.call('POST', act(qid, runId, 'next'), { from: -1 }, T1);
+        await c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'c3-s3-001' }, st(3, S3));
+        // 결과 저장부터 장애가 시작돼 차지 풀기까지 실패
+        let down = false;
+        c.fb.hooks.beforeWrite = async (op, paths) => { if (paths.some(p => p.includes('/students/'))) down = true; if (down) throw new Error('Firestore UNAVAILABLE 흉내'); };
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'next'), { from: 0 }, T1)).status, 500);
+        c.fb.hooks.beforeWrite = null;
+        assert.strictEqual(c.fb.docs.get(rp).advancing, 0, '차지 표시가 남은 장면이어야 함');
+        c.clock.add(1000);   // 아직 앞 요청이 돌고 있을 수 있는 동안은 막는다
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'next'), { from: 0 }, T1)).body.error, 'already_advanced');
+        c.clock.add(CLAIM_MS);
+        const r = await c.call('POST', act(qid, runId, 'next'), { from: 0 }, T1);
+        assert.strictEqual(r.status, 200, r.raw); assert.strictEqual(r.body.idx, 1);
+        assert.strictEqual(c.fb.docs.get(stuP(qid, runId, S3)).score, 1300);
+        assert.strictEqual(c.fb.docs.get(rp).advancing, null);
+    } finally { c.close(); }
+});
+
+test('C3: 차지를 빼앗긴 늦은 넘기기는 그 뒤 진행을 되돌리지 않는다', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await liveRun(c, qid, 30);
+        await c.call('POST', act(qid, runId, 'next'), { from: -1 }, T1);
+        const bk0 = ballotKey(RID, qid, runId, 0), real = c.redis.hgetall.bind(c.redis);
+        let release, arrived, first = true;
+        const gate = new Promise(r => { release = c.release = r; }), waiting = new Promise(r => { arrived = r; });
+        c.redis.hgetall = async k => { if (k === bk0 && first) { first = false; arrived(); await gate; } return real(k); };
+        const slow = c.call('POST', act(qid, runId, 'next'), { from: 0 }, T1);   // 집계 중에 멈춘 요청
+        await waiting;
+        c.clock.add(CLAIM_MS + 1);
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'next'), { from: 0 }, T1)).body.idx, 1);
+        const before = { ...(await real(ballotKey(RID, qid, runId, 1))) };
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'next'), { from: 1 }, T1)).body.idx, 2);
+        release();
+        assert.strictEqual((await slow).status, 409);
+        assert.strictEqual(c.fb.docs.get(runP(qid, runId)).idx, 2);
+        assert.strictEqual(c.fb.docs.get(`class_lessons/${LID}/quiz/live`).idx, 2);
+        assert.strictEqual((await real(ballotKey(RID, qid, runId, 1)))['#start'], before['#start']);
+    } finally { c.release?.(); c.close(); }
+});
+
+test('C3: 회차와 실시간 문서는 함께 바뀐다(문항을 여는 저장이 실패하면 둘 다 앞 문항 그대로, 바로 다시 됨)', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await liveRun(c, qid, 30), lp = `class_lessons/${LID}/quiz/live`;
+        await c.call('POST', act(qid, runId, 'next'), { from: -1 }, T1);
+        await c.call('POST', act(qid, runId, 'reveal'), {}, T1);
+        failResultOnce(c, lp);
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'next'), { from: 0 }, T1)).status, 500);
+        assert.strictEqual(c.fb.docs.get(runP(qid, runId)).idx, c.fb.docs.get(lp).idx, '회차만 앞서감');
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'next'), { from: 0 }, T1)).body.idx, 1);
+    } finally { c.close(); }
+});
+
+// 학생 n명(번호 1~n)이 앉은 반
+function seatMany(c, n) {
+    const seats = {}, sid = no => 'smany' + String(no).padStart(8, '0');
+    for (let no = 1; no <= n; no++) { seats[no] = { ver: 1, sid: sid(no) }; c.fb.docs.set(`class_rooms/${RID}/seats/${no}`, { nick: '별명' + no }); }
+    c.fb.docs.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats });
+    return sid;
+}
+
+test('F-1, F-2: 마감 순간 30명이 함께 sync 해도 마감 처리는 한 번, 결과 문서도 학생마다 한 번만 쓴다', async () => {
+    const c = await setup();
+    try {
+        const sid = seatMany(c, 30);
+        const qid = await makeQuiz(c), runId = await selfRun(c, qid, 60000);
+        for (let no = 1; no <= 30; no++) assert.strictEqual((await c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'f1-' + sid(no) }, st(no, sid(no)))).status, 200);
+        c.clock.add(60001);
+        let results = 0;
+        c.fb.hooks.beforeOp = async () => { await tick(3); };   // 요청이 실제처럼 겹치게
+        c.fb.hooks.beforeWrite = async (op, paths) => { results += paths.filter(p => p.includes('/students/')).length; await tick(3); };
+        const rs = await Promise.all(Array.from({ length: 30 }, (_, i) => c.call('POST', act(qid, runId, 'sync'), {}, st(i + 1, sid(i + 1)))));
+        assert.ok(rs.every(r => r.status === 200 && r.body.closed === true), JSON.stringify(rs.map(r => r.status)));
+        assert.strictEqual(results, 30);
+        for (let no = 1; no <= 30; no++) { const d = c.fb.docs.get(stuP(qid, runId, sid(no))); assert.strictEqual(d.score, 1); assert.strictEqual(d.reveal.length, 3); }
+        assert.ok(c.fb.docs.get(runP(qid, runId)).revealedAt);
+    } finally { c.close(); }
+});
+
+test('F-1: 마감 처리가 도중에 실패하면 차지를 풀어 다음 sync 가 바로 이어 하고, 풀지 못했어도 시간이 지나면 이어 한다', async () => {
+    const c = await setup();
+    try {
+        for (const stuck of [false, true]) {
+            const qid = await makeQuiz(c), runId = await selfRun(c, qid, 60000);
+            c.clock.add(60001);
+            let down = false;
+            c.fb.hooks.beforeWrite = async (op, paths) => {
+                if (paths.some(p => p.includes('/students/')) && !down) { down = true; throw new Error('장애 흉내'); }
+                if (down && stuck) throw new Error('장애 흉내');
+            };
+            assert.strictEqual((await c.call('POST', act(qid, runId, 'sync'), {}, st(3, S3))).status, 500);
+            c.fb.hooks.beforeWrite = null;
+            if (stuck) {
+                // 교사에게는 공개되지 않았는데 끝났다고 하지 않는다
+                assert.strictEqual((await c.call('POST', act(qid, runId, 'reveal'), {}, T1)).status, 409);
+                c.clock.add(CLAIM_MS);
+            }
+            assert.strictEqual((await c.call('POST', act(qid, runId, 'sync'), {}, st(4, S4))).status, 200);
+            assert.strictEqual(c.fb.docs.get(stuP(qid, runId, S3)).reveal.length, 3);
+        }
+    } finally { c.close(); }
+});
+
+test('F-3: 30명이 답한 문항 집계는 학생마다가 아니라 묶음 트랜잭션 몇 번으로 끝난다', async () => {
+    const c = await setup();
+    try {
+        const sid = seatMany(c, 30);
+        const qid = await makeQuiz(c), runId = await liveRun(c, qid, 30);
+        await c.call('POST', act(qid, runId, 'next'), { from: -1 }, T1);
+        for (let no = 1; no <= 30; no++) await c.call('POST', ans(qid, runId), { idx: 0, answer: no % 2 ? 1 : 0, reqId: 'f3-' + sid(no) }, st(no, sid(no)));
+        let txs = 0;
+        c.fb.hooks.beforeWrite = async op => { if (op === 'tx') txs++; };
+        const r = await c.call('POST', act(qid, runId, 'reveal'), {}, T1);
+        assert.strictEqual(r.body.answered, 30);
+        assert.ok(txs <= 4, `트랜잭션 ${txs}번`);
+        assert.strictEqual(c.fb.docs.get(stuP(qid, runId, sid(1))).score, 1300);
+        assert.strictEqual(c.fb.docs.get(stuP(qid, runId, sid(30))).score, 0);
+        const live = c.fb.docs.get(`class_lessons/${LID}/quiz/live`);
+        assert.strictEqual(live.ranking.length, 10); assert.deepStrictEqual(live.counts, { answered: 30, correct: 15 });
+    } finally { c.close(); }
+});
+
+test('F-9: 반마다 퀴즈 수와 퀴즈마다 회차 수에 상한이 있다', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c);
+        await selfRun(c, qid);
+        assert.strictEqual(c.fb.docs.get(quizP(qid)).runCount, 1);
+        c.fb.docs.set(quizP(qid), { ...c.fb.docs.get(quizP(qid)), runCount: LIMIT.runsPerQuiz });
+        const r = await c.call('POST', `/rooms/${RID}/quizzes/${qid}/runs`, { mode: 'self', closeAt: c.clock.now() + 60000 }, T1);
+        assert.strictEqual(r.status, 409); assert.strictEqual(r.body.error, 'run_limit');
+        const room = c.fb.docs.get(`class_rooms/${RID}`);
+        assert.strictEqual(room.quizCount, 1);
+        c.fb.docs.set(`class_rooms/${RID}`, { ...room, quizCount: LIMIT.quizzesPerRoom });
+        c.clock.add(1000);
+        const q = await c.call('POST', `/rooms/${RID}/quizzes`, { items: ITEMS }, T1);
+        assert.strictEqual(q.status, 409); assert.strictEqual(q.body.error, 'quiz_limit');
     } finally { c.close(); }
 });

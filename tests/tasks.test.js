@@ -292,3 +292,31 @@ test('학생 구독 범위: 아직 낼 수 있는 과제만 실시간, 최대 10
         assert.ok(!(t.dueAt && now > t.dueAt), '마감 지난 과제는 실시간으로 듣지 않음');
     }
 });
+
+// ===== 감사 AUD-b554cea8-r1 C4 =====
+// Firestore 공식 크기 셈법: 문서 이름(경로 조각 바이트+1 합 + 16) + 필드(이름 바이트+1 + 값) + 32. 숫자 8, 글 바이트+1, 참거짓과 null 1
+const fsValue = v => v === null || typeof v === 'boolean' ? 1 : typeof v === 'number' ? 8 : typeof v === 'string' ? Buffer.byteLength(v) + 1
+    : Array.isArray(v) ? v.reduce((n, x) => n + fsValue(x), 0) : Object.entries(v).reduce((n, [k, x]) => n + Buffer.byteLength(k) + 1 + fsValue(x), 0);
+const fsDoc = (p, d) => p.split('/').reduce((n, x) => n + Buffer.byteLength(x) + 1, 16) + fsValue(d) + 32;
+
+test('C4: Firestore 문서 상한 1 MiB 를 넘을 그림은 저장 전에 413, 넘지 않으면 받는다', async () => {
+    const s = await setup();
+    try {
+        const tid = await s.mk({ title: '색칠', kind: 'drawing' });
+        const draw = (sid, strokes, points) => {
+            const pts = Array.from({ length: points }, (_, i) => 0.1234 + (i % 7) / 10000).flatMap(x => [Number(x.toFixed(4)), 0.5678, 0.5]);
+            for (let i = 0; i < strokes; i++) s.fb.docs.set(`class_lessons/${LID}/mine/${sid}/strokes/k${String(i).padStart(14, '0')}`, { ...pen(1, 0, i), pts });
+        };
+        draw(SID3, 100, 450);   // JSON 약 805KB, Firestore 약 1,084KB
+        let r = await s.call('POST', `/rooms/${RID}/tasks/${tid}/submit`, { student: s.st3, body: { drawing: { lid: LID, page: 1 } } });
+        const big = s.sub(tid, SID3);
+        assert.strictEqual(r.status, 413, big ? `저장될 크기 ${fsDoc(`class_rooms/${RID}/tasks/${tid}/subs/${SID3}`, big)}` : '');
+        assert.strictEqual(r.body.error, 'drawing_too_big');
+        draw(SID4, 100, 400);
+        r = await s.call('POST', `/rooms/${RID}/tasks/${tid}/submit`, { student: s.st4, body: { drawing: { lid: LID, page: 1 } } });
+        assert.strictEqual(r.status, 201);
+        // 피드백을 가장 길게 달아도 상한 안
+        await s.call('POST', `/rooms/${RID}/tasks/${tid}/subs/${SID4}/feedback`, { teacher: 'u1', body: { comment: '가'.repeat(300), stamp: 'great' } });
+        assert.ok(fsDoc(`class_rooms/${RID}/tasks/${tid}/subs/${SID4}`, s.sub(tid, SID4)) < 1048576);
+    } finally { s.close(); }
+});
