@@ -409,3 +409,19 @@
   .zq *, .zq *::before { animation: none !important; transition: none !important; }
   .zq-timer .zq-bar { visibility: hidden; }
 }
+
+/* ===== 쭈미와 퀴즈 만들기(public/quiz-agent.js) ===== */
+.za { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; }
+.za-log { list-style: none; margin: 0; padding: var(--sp-2) 0; display: flex; flex-direction: column; gap: var(--sp-3); max-height: min(52vh, 520px); overflow-y: auto; }
+.za-msg { display: flex; align-items: flex-end; gap: var(--sp-2); max-width: min(92%, 640px); }
+.za-msg p { margin: 0; padding: var(--sp-3) var(--sp-4); border-radius: 20px; font-size: var(--fs-body); line-height: 1.55; }
+.za-msg.is-jjumi p { background: var(--tint); border-bottom-left-radius: 6px; }
+.za-msg.is-me { align-self: flex-end; }
+.za-msg.is-me p { background: var(--blue); color: var(--white); border-bottom-right-radius: 6px; }
+.za-face { flex: none; width: 44px; height: 44px; }
+.za-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.za-chips .za-go { border-style: dashed; }
+.za-send, .za-fix { display: flex; gap: var(--sp-2); align-items: center; }
+.za-in { flex: 1 1 auto; min-width: 0; min-height: 48px; }
+.za-fix { padding: var(--sp-3); border-radius: var(--r-lg); background: var(--tint); }
+@media (max-width: 600px) { .za-send, .za-fix { flex-wrap: wrap; } .za-send > button, .za-fix > button { flex: 1 1 100%; } .za-fix .za-face { display: none; } }

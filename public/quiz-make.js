@@ -8,6 +8,7 @@
 // 낱말 짝은 서버가 회차로 내지 못하므로, 다른 문제와 섞어 쓰면 저장할 때 낱말 꾸러미로 따로 담는다.
 import { h, toast, errText } from './ui.js';
 import { extractFromFile, extractFromText, buildSourceText, summarize } from './quiz-extract.js';
+import { mountAgentChat, reviseItems } from './quiz-agent.js';
 import { theme, countText, badge, retap, focusTo, toGameItems } from './quiz-cards.js';
 export { toGameItems };
 
@@ -77,6 +78,20 @@ export function toItem(c) {
   const pairs = c.pairs.map(p => ({ term: clean(p.term), meaning: clean(p.meaning) })).filter(p => p.term && p.meaning);
   return pairs.length === 1 ? { ...base, q: pairs[0].term, answer: pairs[0].meaning } : { ...base, q: base.q || PAIR_Q, pairs };
 }
+// 카드 → 쭈미에게 보낼 모양(lib/quiz-gen.js 의 문제 모양)
+export function toAgentItem(c) {
+  const kind = c.type === 'mc' ? 'mc4' : c.type;
+  return { kind, question: clean(c.q), level: c.level || '보통', choices: c.type === 'mc' ? c.choices.map(clean).filter(Boolean) : null,
+    answer: c.type === 'mc' ? clean(c.choices[c.ans]) : c.type === 'ox' ? c.ox : c.type === 'short' ? clean(c.short.split(',')[0]) : '',
+    pairs: c.type === 'pair' ? c.pairs.map(p => ({ term: clean(p.term), meaning: clean(p.meaning) })).filter(p => p.term) : null };
+}
+// 쭈미의 고치기 답을 카드에 반영한다(바꾸고, 빼고, 더한다). 바꾸거나 더한 카드는 다시 선생님 확인이 필요하다
+export function applyRevise(cards, { remove = [], change = [], add = [] }) {
+  const out = cards.slice();
+  for (const { no, item } of change) if (out[no - 1]) out[no - 1] = toCard(item);
+  for (const no of [...remove].sort((a, b) => b - a)) if (out[no - 1]) out.splice(no - 1, 1);
+  return [...out, ...add.map(toCard)];
+}
 // 저장할 묶음: 낱말 짝과 다른 문제가 섞였으면 둘로 나눈다(서버는 낱말 짝이 든 꾸러미를 회차로 내지 않는다)
 export function splitForSave(items) {
   const words = items.filter(i => i.type === 'pair'), rest = items.filter(i => i.type !== 'pair');
@@ -89,6 +104,7 @@ const todayTitle = () => new Date().toLocaleDateString('ko-KR', { month: 'long',
 export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone, onExit }) {
   const root = h('section', { class: 'zq zq-make', 'aria-label': '퀴즈 만들기' });
   el.replaceChildren(root);
+  let agent = null;   // 쭈미와 만들었으면 { text, grade }: 확인 화면에서 고쳐 달라고 할 수 있다
   let dead = false, offs = [], title = '', cards = [], at = 0, ui = null, ai = aiKnown, source = '', dirty = false, quizzes = null, failed = false, onList = null;
   const DRAFT = `zq_draft:${rid}`;   // 새로 고침에도 쓰던 문제가 남게(탭을 닫으면 사라진다)
   const keep = () => { dirty = true; try { sessionStorage.setItem(DRAFT, JSON.stringify({ qid, title, cards, source })); } catch { /* 무시 */ } };
@@ -136,7 +152,21 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     const list = h('ol', { class: 'zq-checks' }), count = h('p', { class: 'zq-grow', role: 'status' }), all = btn('', confirmAll, 'btn-primary');
     ui = { review: true, save: all };
     const t = h('h2', { class: 'sr-only' }, '문제 확인');
-    root.replaceChildren(t, h('div', { class: 'zq-head' }, btn('뒤로', leaveEdit), name), list, h('div', { class: 'zq-foot zq-sticky' }, count, all));
+    const fix = agent && h('input', { type: 'text', class: 'zq-in za-in', maxlength: 300, placeholder: '예: 3번을 더 쉽게, OX 문제 하나 더', 'aria-label': '쭈미에게 고쳐 달라고 하기' });
+    const fixBtn = agent && btn('쭈미에게 부탁', async () => {
+      const want = fix.value.trim(); if (!want || fixBtn.disabled) return;
+      fixBtn.disabled = true; fixBtn.textContent = '고치는 중…';
+      try {
+        const r = await reviseItems(api, rid, { ...agent, items: cards.map(toAgentItem), want });
+        if (dead) return;
+        cards = applyRevise(cards, r); keep(); fix.value = ''; draw(); toast(r.say);
+      } catch (e) { toast(errText(e), undefined, { error: true }); }
+      fixBtn.disabled = false; fixBtn.textContent = '쭈미에게 부탁';
+    });
+    fix?.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fixBtn.click(); } });
+    root.replaceChildren(t, h('div', { class: 'zq-head' }, btn('뒤로', leaveEdit), name),
+      agent ? h('div', { class: 'za-fix' }, h('img', { class: 'za-face', src: '/assets/theme/jjumi-face.svg', alt: '' }), fix, fixBtn) : '',
+      list, h('div', { class: 'zq-foot zq-sticky' }, count, all));
     const answers = c => {
       if (c.type === 'mc') return h('ul', { class: 'zq-opts' }, c.choices.map((x, i) => clean(x) && h('li', { class: i === c.ans ? 'is-right' : '' }, (i === c.ans ? '✓ ' : '') + x)));
       if (c.type === 'pair') return h('ul', { class: 'zq-opts' }, c.pairs.filter(p => clean(p.term)).map(p => h('li', {}, h('b', {}, p.term), ` ${p.meaning}`)));
@@ -324,7 +354,8 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     const text = h('textarea', { class: 'zq-in zq-src', rows: 8, maxlength: TEXT_MAX, placeholder: '수업 자료 글을 붙여 넣거나, 문서를 여기에 놓아요', 'aria-label': '수업 자료 글' });
     const state = h('p', { class: 'zq-hint', role: 'status' }), pageBox = h('div', { class: 'zq-pills zq-pages', role: 'group', 'aria-label': '쓸 쪽 고르기' });
     const ok = h('input', { type: 'checkbox' });
-    const make = btn('문제 만들기', generate, 'btn-primary');
+    const make = btn('바로 만들기', generate);
+    const talk = btn('쭈미와 만들기', chat, 'btn-primary');
     const pills = (label, list, on, pick) => {
       const r = h('div', { class: 'zq-pills', role: 'group', 'aria-label': label });
       for (const [name, v] of list) r.append(h('button', { type: 'button', class: 'zq-pill', 'aria-pressed': String(on(v)), onclick: () => { pick(v); [...r.children].forEach((b, i) => b.setAttribute('aria-pressed', String(on(list[i][1])))); ready(); } }, name));
@@ -333,6 +364,7 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     function ready() {
       const n = text.value.trim().length;
       make.disabled = busy || n < TEXT_MIN || !ok.checked || !kinds.size;
+      talk.disabled = busy || n < TEXT_MIN || !ok.checked;
       if (!busy) state.textContent = n && n < TEXT_MIN ? `글이 조금 더 필요해요. ${TEXT_MIN}자 이상이면 돼요.` : n >= TEXT_MAX - 10 ? '20,000자까지만 담았어요.' : say;
     }
     const fill = () => { text.value = buildSourceText(pages, [...picked]); edited = false; ok.checked = false; ready(); };
@@ -363,6 +395,23 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     for (const ev of ['dragleave', 'drop']) zone.addEventListener(ev, () => zone.classList.remove('is-over'));
     zone.addEventListener('drop', e => { const x = e.dataTransfer?.files?.[0]; if (x) { e.preventDefault(); take(x); } });
 
+    // 쭈미와 이야기하며 만들기: 학년과 글만 넘긴다(문제 수와 종류는 쭈미가 묻는다)
+    function chat() {
+      if (busy || talk.disabled) return;
+      try { localStorage.setItem('zq_grade', String(grade)); } catch { /* 무시 */ }
+      const body = buildSourceText(extractFromText(text.value).pages, [1]);
+      box.hidden = true;
+      const c = mountAgentChat(root, { api, rid, text: body, grade,
+        onBack: () => { c.destroy(); box.hidden = false; ready(); },
+        onItems: items => {
+          if (dead) return;
+          agent = { text: body, grade };
+          source = clean(fileName).slice(0, 200) || source;
+          title = hadTitle || clean(fileName).replace(/\.[^.]+$/, '').slice(0, 60);
+          cards = [...had, ...items.slice(0, MAX_ITEMS - had.length).map(toCard)]; keep();
+          setTimeout(() => { if (!dead) { c.destroy(); review(); } }, 1200);   // 쭈미의 마지막 말을 잠깐 읽게
+        } });
+    }
     const call = body => api.quizGenerate(rid, body, grade, [...kinds], { confirmed: true, count: want });
     async function generate() {
       if (busy || make.disabled) return;
@@ -398,7 +447,8 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
       h('div', { class: 'zq-row' }, h('span', { class: 'zq-label' }, '학년'), pills('학년', [1, 2, 3, 4, 5, 6].map(g => [String(g), g]), v => v === grade, v => { grade = v; })),
       h('div', { class: 'zq-row' }, h('span', { class: 'zq-label' }, '문제 수'), pills('문제 수', [['5', 5], ['10', 10]], v => v === want, v => { want = v; })),
       h('div', { class: 'zq-row' }, h('span', { class: 'zq-label' }, '종류'), pills('문제 종류', [['보기 고르기', 'mc4'], ['O X', 'ox'], ['짧은 답', 'short'], ['낱말과 뜻', 'pair']], v => kinds.has(v), v => { if (kinds.has(v)) kinds.delete(v); else kinds.add(v); })),
-      h('div', { class: 'zq-foot' }, h('label', { class: 'check zq-grow' }, ok, h('span', {}, '학생 이름, 연락처, 학생이 쓴 글이 없어요')), make));
+      h('div', { class: 'zq-foot' }, h('label', { class: 'check zq-grow' }, ok, h('span', {}, '학생 이름, 연락처, 학생이 쓴 글이 없어요')), make, talk),
+      h('p', { class: 'zq-hint' }, '쭈미와 만들면 쭈미가 몇 가지를 묻고, 만든 문제를 스스로 다시 풀어 봐요. 바로 만들기는 고른 대로 한 번에 만들어요.'));
     root.replaceChildren(box); ready(); focusTo(t);
   }
 

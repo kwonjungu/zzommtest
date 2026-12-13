@@ -258,6 +258,8 @@ export const pageBlob = async (lid, pageNo, { thumb = false } = {}) => requestBl
 export const pageImage = async (lid, pageNo, opt) => URL.createObjectURL(await pageBlob(lid, pageNo, opt));
 export const studentCall = (method, path, body) => request(method, path, { body: body ?? (method === 'GET' ? undefined : {}), headers: passHeaders() });
 // 자동 퀴즈 문항 만들기(교사, Solar). 글은 교사 브라우저에서 뽑아 보낸다(설계서 7-6)
+// 퀴즈 도우미 쭈미(lib/quiz-agent.js): 묻기, 만들기, 고치기. 만들고 다시 풀기까지 하므로 오래 걸릴 수 있다
+export const quizAgent = async (rid, body) => request('POST', `/rooms/${enc(rid)}/quiz/agent`, { body, headers: await teacherHeaders(), timeout: 90000 });
 export const quizGenerate = (rid, text, grade, kinds, { confirmed = false, count = 10 } = {}) => tcall('POST', `/rooms/${enc(rid)}/quiz/generate`, { text, grade, kinds, confirmed, count });
 
 // 서버의 학생 토큰 응답을 펴서 쓰기 쉽게: { token(문자열, 수업 토큰이 있으면 그것), lid }
