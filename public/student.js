@@ -198,7 +198,8 @@ function mountGameBox({ lid }) {
       off = await api.watchDoc(`class_lessons/${lid}/quiz/game`, async g => {
         if (gone) return;
         if (!g || !g.status) return close();
-        if (g.status === 'ended') { if (part && !endTimer) endTimer = setTimeout(close, 20000); return; }
+        // 서버 판 상태는 ready, run, pause, end(lib/game.js)
+        if (g.status === 'end') { if (part && !endTimer) endTimer = setTimeout(close, 20000); return; }
         clearTimeout(endTimer); endTimer = 0;
         if (part) return;
         box.hidden = false;

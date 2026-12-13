@@ -22,7 +22,10 @@ export function mountRunBar({ lid, room = {} }) {
   const list = h('ol', { class: 'content-list' });
   const addBtn = h('button', { class: 'btn-primary add-content', type: 'button' }, '+ 내용 추가');
   // 지금 학생에게 띄운 퀴즈(수업 문서 quiz). 다시 열기와 끝내기
-  const quizNote = h('div', { class: 'live-note', hidden: true });
+  const quizNote = h('div', { class: 'live-note quiz-note', hidden: true });
+  // 서버에서 켠 기능(CLASS_FEATURES). 꺼져 있으면 퀴즈와 게임 메뉴를 숨긴다(docs/MVP.md, 감사2 E M1)
+  let features = new Set();
+  fetch('/api/config').then(r => r.json()).then(c => { features = new Set(c.features || []); }).catch(() => {});
   find('.contents').replaceChildren(addBtn, quizNote, notice, list);
   const prev = h('button', { class: 'btn-plain run-btn', type: 'button', disabled: true }, '이전');
   const where = h('span', { class: 'run-where', 'aria-live': 'polite' });
@@ -189,8 +192,8 @@ export function mountRunBar({ lid, room = {} }) {
   function addMenu() {
     openSheet(`「${tabName(view)}」에 추가`, h('div', { class: 'add-grid' },
       row('문서와 그림', openUpload, { ic: 'doc' }), row('질문', () => questionForm({ now: false }), { ic: 'question' }),
-      row('퀴즈', openQuiz, { ic: 'question' }),
-      row('퀴즈 게임', openGame, { ic: 'grid' }),
+      features.has('quiz') ? row('퀴즈', openQuiz, { ic: 'question' }) : '',
+      features.has('quiz') ? row('퀴즈 게임', openGame, { ic: 'grid' }) : '',
       row('빈 칠판', async () => { const r = await tryEdit({ op: 'add_board', tab: view }); if (r && !lesson?.step) show(r.id); }, { ic: 'board' })));
   }
   function cardMenu(cs, i) {
@@ -293,7 +296,7 @@ export function mountRunBar({ lid, room = {} }) {
     try {
       const rid = room.rid || lesson?.rid;
       const g = await new Promise(res => { let off; api.watchDoc(`class_lessons/${lid}/quiz/game`, d => { res(d); try { off?.(); } catch { /* 무시 */ } }, () => res(null)).then(f => { off = f; }); });
-      if (g && g.status && g.status !== 'ended') return start(null, '');   // 열려 있는 판으로 돌아간다
+      if (g && g.status && g.status !== 'end') return start(null, '');   // 열려 있는 판으로 돌아간다
       const qs = await new Promise(res => { let off; api.watchQuery(`class_rooms/${rid}/quizzes`, {}, d => { res(d); try { off?.(); } catch { /* 무시 */ } }, () => res([])).then(f => { off = f; }); });
       const { toGameItems } = await import('./quiz-cards.js');
       const ok = qs.map(q => ({ q, items: toGameItems(q) })).filter(x => x.items.length >= 3);

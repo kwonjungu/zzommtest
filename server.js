@@ -26,7 +26,8 @@ app.get('/api/config', (req, res) => {
     const e = process.env;
     res.set('Cache-Control', 'public, max-age=300').json({
         apiKey: e.FIREBASE_API_KEY || '', authDomain: e.FIREBASE_AUTH_DOMAIN || '', projectId: e.FIREBASE_PROJECT_ID || '',
-        appId: e.FIREBASE_APP_ID || '', storageBucket: e.FIREBASE_STORAGE_BUCKET || '', messagingSenderId: e.FIREBASE_MESSAGING_SENDER_ID || ''
+        appId: e.FIREBASE_APP_ID || '', storageBucket: e.FIREBASE_STORAGE_BUCKET || '', messagingSenderId: e.FIREBASE_MESSAGING_SENDER_ID || '',
+        features: String(e.CLASS_FEATURES || '').split(',').map(x => x.trim()).filter(x => ['quiz', 'tasks'].includes(x))   // 화면이 메뉴를 숨기는 데만 쓴다
     });
 });
 

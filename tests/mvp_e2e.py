@@ -93,7 +93,7 @@ with sync_playwright() as pw:
     # 다른 과목을 열어 준비해도 학생 화면은 그대로, 띄우기를 눌러야 바뀐다
     T.get_by_role('button', name='과목 추가').click(); T.locator('.sheet').get_by_role('button', name='수학', exact=True).click()
     T.locator('.add-content').click(); T.get_by_role('button', name='빈 칠판').click(); expect(T.locator('.content-card')).to_have_count(1)
-    expect(T.locator('.run-where')).to_contain_text('2 / 3쪽'); expect(T.locator('.live-note')).to_be_visible(); ok('다른 과목을 준비하는 동안 학생은 그대로')
+    expect(T.locator('.run-where')).to_contain_text('2 / 3쪽'); expect(T.locator('.live-note:not(.quiz-note)')).to_be_visible(); ok('다른 과목을 준비하는 동안 학생은 그대로')
     T.get_by_role('button', name='학생에게 띄우기').click(); expect(T.locator('.run-where')).to_contain_text('빈 칠판')
     S[0].wait_for_function("() => { const p = document.querySelector('.board-canvas').getContext('2d').getImageData(5,5,1,1).data; return p[3] === 0 || p[0] + p[1] + p[2] === 765 }", timeout=8000); ok('띄우면 학생도 빈 칠판')
     T.locator('.subject-tab').first.click(); card('sample').click(); T.get_by_role('button', name='학생에게 띄우기').click(); expect(T.locator('.run-where')).to_contain_text('2 / 3쪽'); ok('과목으로 돌아오면 보던 쪽')
@@ -129,4 +129,6 @@ with sync_playwright() as pw:
     T.get_by_role('button', name='수업 열기').click(); open_docs(); expect(T.locator('.lib-doc')).to_have_count(3); shot(T, '교사-가져오기')
     T.locator('.lib-doc', has_text='읽기 자료').click(); expect(T.locator('.run-where')).to_contain_text('1 / 2쪽', timeout=15000)
     T.wait_for_function("() => { const p = document.querySelector('.board-canvas').getContext('2d').getImageData(5,5,1,1).data; return p[0] > 240 && p[2] < 200 }", timeout=8000); ok('지난 수업 문서 가져오기'); b.close()
+real = [e for e in errs if 'pageerror' in e]
 print('콘솔 오류', len(errs)); [print('  ', e[:220]) for e in errs[:15]]
+if [e for e in errs if 'pageerror' in e]: sys.exit(1)   # 화면 오류가 나면 실패로 끝낸다(감사 E L1)

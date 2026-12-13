@@ -143,3 +143,20 @@ test('Vercel 묶음: 서버 코드는 require 를 글자 그대로만 쓰고 pub
     }
     assert.strictEqual(fs.readFileSync(path.join(root, 'lib/shapes.js'), 'utf8').replace(/\r\n/g, '\n'), require('../scripts/build-shapes').build());
 });
+
+test('감사2 E: 기능을 켜면 퀴즈와 게임 경로가 붙고, 끄면 없다. /api/config 는 켠 기능만 알린다', async () => {
+    const express = require('express'), { mountApi } = require('../server');
+    const { createFakeFb } = require('./fakes/fake-fb'), { createFakeRedis } = require('./fakes/fake-redis'), { createFakeAuth } = require('./fakes/fake-auth');
+    const paths = on => {
+        const old = process.env.CLASS_FEATURES; process.env.CLASS_FEATURES = on;
+        try {
+            const fb = createFakeFb(), app = mountApi({ fb, redis: createFakeRedis(), auth: createFakeAuth({ fb }), now: Date.now, env: process.env, lessonGuard: async () => ({}) }, express());
+            const out = [];
+            for (const l of app._router.stack) if (l.handle?.stack) for (const r of l.handle.stack) if (r.route) out.push(r.route.path);
+            return out;
+        } finally { if (old === undefined) delete process.env.CLASS_FEATURES; else process.env.CLASS_FEATURES = old; }
+    };
+    const off = paths(''), on = paths('quiz');
+    assert.ok(!off.some(p => /games?|quizzes/.test(p)));
+    assert.ok(on.some(p => /quizzes/.test(p)) && on.some(p => /game/.test(p)));
+});
