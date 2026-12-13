@@ -1,18 +1,12 @@
     // ─── 쭘 수업(class_) — zzoom-class 저장소 rules/firestore.class.rules ───
     // 이 블록은 rules/merge.js 가 AIroom firestore.zzoom.rules 의 documents 안, 쭘 블록 뒤에 넣는다. 쭘 블록은 건드리지 않는다.
-    // 쓰기는 모두 서버(Admin SDK, 규칙 우회)만 한다. phase0에서는 브라우저 직접 읽기도 전부 닫는다.
-    // RELEASE/phase를 올리는 것은 phase1 새 코드, 별도 감사, 규칙 게시 승인을 마친 별도 변경에서만 한다.
+    // 쓰기는 모두 서버(Admin SDK, 규칙 우회)만 한다. 브라우저는 맞춤 토큰 클레임으로 읽기만 한다.
     // 클레임(lib/shared/tokens.js): cl==1, role('teacher'|'student'), rid, until(ms), 학생은 no, sid, ver, 수업 토큰은 lid.
     // 학생의 모든 읽기는 권한 문서 class_rooms/{rid}/access/now 를 get() 한 번으로 견준다(설계서 5-3, 어드바이저 D-02-1):
     //   좌석 ver 와 sid 가 토큰과 같아야 하고(퇴장, 코드 새로 뽑기, 번호 넘기기 바로 막힘),
     //   수업 자료는 liveLid 가 경로의 lid 와 같아야 한다(손으로 닫으면 바로 막힘, 자동 닫기는 토큰 until).
     // 같은 요청 안에서 acc() 를 여러 번 불러도 같은 문서라 읽기 1건만 과금된다.
     match /class_rooms/{rid} {
-      // Fail-closed RELEASE gate. phase1도 새 코드·감사·규칙 게시 승인이 끝난 뒤 별도 변경으로 연다.
-      function classReleaseEnabled() { return false; }
-      function classPhase() { return 0; }
-      function classReadEnabled() { return classReleaseEnabled() && classPhase() >= 1; }
-
       function clTok() { return request.auth.token; }
       function clBase() {
         return request.auth != null
@@ -32,44 +26,39 @@
       }
       function clMe(sid) { return clStudent() && sid == clTok().get('sid', ''); }
 
-      allow get: if classReadEnabled() && (clTeacher() || clStudent());
+      allow get: if clTeacher() || clStudent();
       allow list, write: if false;
 
       match /access/{d} { allow read, write: if false; }   // 서버만. 규칙의 get() 은 이 규칙과 상관없이 읽힌다
-      match /seats/{no} { allow read: if classReadEnabled() && (clTeacher() || (clStudent() && no == string(clTok().get('no', 0)))); allow write: if false; }
+      match /seats/{no} { allow read: if clTeacher() || (clStudent() && no == string(clTok().get('no', 0))); allow write: if false; }
       match /notices/{id} {
-        allow read: if classReadEnabled() && (clTeacher() || clStudent());
+        allow read: if clTeacher() || clStudent();
         allow write: if false;
-        match /reads/{sid} { allow read: if classReadEnabled() && clTeacher(); allow write: if false; }
+        match /reads/{sid} { allow read: if clTeacher(); allow write: if false; }
       }
       match /tasks/{tid} {
-        allow read: if classReadEnabled() && (clTeacher() || clStudent());
+        allow read: if clTeacher() || clStudent();
         allow write: if false;
-        match /subs/{sid} { allow read: if classReadEnabled() && (clTeacher() || clMe(sid)); allow write: if false; }
+        match /subs/{sid} { allow read: if clTeacher() || clMe(sid); allow write: if false; }
       }
       match /dm/{sid} {
-        allow read: if classReadEnabled() && (clTeacher() || clMe(sid));
+        allow read: if clTeacher() || clMe(sid);
         allow write: if false;
-        match /msgs/{id} { allow read: if classReadEnabled() && (clTeacher() || clMe(sid)); allow write: if false; }
+        match /msgs/{id} { allow read: if clTeacher() || clMe(sid); allow write: if false; }
       }
       // 자동 퀴즈(설계서 7-6): 원본은 교사만, 배포 회차는 반 학생, 학생 결과는 자기 sid 만. 정답은 Redis 에만 있다
       match /quizzes/{qid} {
-        allow read: if classReadEnabled() && clTeacher();
+        allow read: if clTeacher();
         allow write: if false;
         match /runs/{runId} {
-          allow read: if classReadEnabled() && (clTeacher() || clStudent());
+          allow read: if clTeacher() || clStudent();
           allow write: if false;
-          match /students/{sid} { allow read: if classReadEnabled() && (clTeacher() || clMe(sid)); allow write: if false; }
+          match /students/{sid} { allow read: if clTeacher() || clMe(sid); allow write: if false; }
         }
       }
     }
 
     match /class_lessons/{lid} {
-      // Keep the lesson tree under the same fail-closed stage0 policy.
-      function classReleaseEnabled() { return false; }
-      function classPhase() { return 0; }
-      function classReadEnabled() { return classReleaseEnabled() && classPhase() >= 1; }
-
       function clLTok() { return request.auth.token; }
       // 수업 토큰만(lid 클레임이 이 수업). 반 id 는 토큰의 rid 를 쓴다 — 서버가 발급 때 lid 가 그 반의 수업인지 확인했다
       function clLBase() {
@@ -91,31 +80,26 @@
       }
       function clLMe(sid) { return clLStudent() && sid == clLTok().get('sid', ''); }
 
-      allow get: if classReadEnabled() && (clLTeacher() || clLStudent()) && resource.data.rid == clLTok().get('rid', '');
+      allow get: if (clLTeacher() || clLStudent()) && resource.data.rid == clLTok().get('rid', '');
       allow list, write: if false;
 
       match /{sub}/{id} {
-        allow read: if classReadEnabled() && sub in ['strokes', 'shown', 'chat', 'polls', 'pages', 'quiz'] && (clLTeacher() || clLStudent());
+        allow read: if sub in ['strokes', 'shown', 'chat', 'polls', 'pages', 'quiz'] && (clLTeacher() || clLStudent());
         allow write: if false;
       }
-      match /people/{no} { allow read: if classReadEnabled() && clLTeacher(); allow write: if false; }
-      match /hands/{sid} { allow read: if classReadEnabled() && (clLTeacher() || clLMe(sid)); allow write: if false; }
+      match /people/{no} { allow read: if clLTeacher(); allow write: if false; }
+      match /hands/{sid} { allow read: if clLTeacher() || clLMe(sid); allow write: if false; }
       match /mine/{sid} {
-        allow read: if classReadEnabled() && (clLTeacher() || clLMe(sid));
+        allow read: if clLTeacher() || clLMe(sid);
         allow write: if false;
-        match /strokes/{id} { allow read: if classReadEnabled() && (clLTeacher() || clLMe(sid)); allow write: if false; }
-        match /pages/{p} { allow read: if classReadEnabled() && (clLTeacher() || clLMe(sid)); allow write: if false; }   // 각자 쪽 지우기 세대(감사 F8)
+        match /strokes/{id} { allow read: if clLTeacher() || clLMe(sid); allow write: if false; }
+        match /pages/{p} { allow read: if clLTeacher() || clLMe(sid); allow write: if false; }   // 각자 쪽 지우기 세대(감사 F8)
       }
     }
 
     // 교사 기록: 구글 로그인 세션(기본 앱)으로 자기 것만 읽는다. 맞춤 토큰(cl)으로는 못 읽는다
     match /class_teachers/{uid} {
-      // Teacher profile reads also stay closed until an approved phase1 rules change.
-      function classReleaseEnabled() { return false; }
-      function classPhase() { return 0; }
-      function classReadEnabled() { return classReleaseEnabled() && classPhase() >= 1; }
-
-      allow get: if classReadEnabled() && request.auth != null && request.auth.uid == uid
+      allow get: if request.auth != null && request.auth.uid == uid
         && request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com';
       allow list, write: if false;
     }

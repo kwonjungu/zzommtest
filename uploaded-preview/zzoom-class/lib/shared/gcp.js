@@ -136,30 +136,9 @@ function createGcp({ serviceAccount: sa, databaseId = 'zzoom', bucket, fetchImpl
             return (json || []).filter(x => x.document).map(x => ({ id: idOf(x.document.name), data: decFields(x.document.fields) }));
         }
 
-        async function getAuthUser(uid) {
-            if (typeof uid !== 'string' || !uid || uid.length > 128) {
-                throw Object.assign(new Error('인증 사용자 조회 요청이 올바르지 않습니다.'), { status: 503, code: 'auth_lookup' });
-            }
-            const url = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/accounts:lookup`;
-            try {
-                const { json } = await C('POST', url, { localId: [uid] });
-                const user = Array.isArray(json?.users) ? json.users[0] : null;
-                if (!user) return null;
-                return {
-                    validSince: typeof user.validSince === 'string' ? user.validSince : '',
-                    disabled: user.disabled === true
-                };
-            } catch (e) {
-                // Identity Toolkit may report an absent user as 404/USER_NOT_FOUND; all other failures fail closed.
-                if (e?.code === 'not_found' || /USER_NOT_FOUND/.test(String(e?.message || ''))) return null;
-                throw Object.assign(new Error('인증 사용자 상태를 확인할 수 없습니다.'), { status: 503, code: 'auth_lookup' });
-            }
-        }
-
         return {
             scoped: d => build(Math.min(deadline, d)),
             get: p => get(p),
-            getAuthUser,
             set: (p, data) => batch([{ op: 'set', path: p, data }]),
             update: (p, data) => batch([{ op: 'update', path: p, data }]),
             delete: p => batch([{ op: 'delete', path: p }]),
@@ -217,6 +196,12 @@ function createGcp({ serviceAccount: sa, databaseId = 'zzoom', bucket, fetchImpl
                     if (!r.ok) throw Object.assign(new Error(`Google API GET ${r.status} (파일 머리)`), { status: r.status === 503 || r.status === 429 ? 503 : 502, code: 'gcp_error' });
                     return Buffer.from(await r.arrayBuffer()).subarray(0, len);
                 }
+            },
+            // Firebase 인증 기록 지우기(탈퇴, 설계서 5-1). 없으면 성공으로 본다.
+            async deleteAuthUser(uid) {
+                if (typeof uid !== 'string' || !uid || uid.length > 128) throw new Error('uid 가 올바르지 않습니다.');
+                try { await C('POST', `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/accounts:delete`, { localId: uid }); }
+                catch (e) { if (e.status === 404 || /USER_NOT_FOUND/.test(e.message || '')) return; throw e; }
             },
             async createCustomToken(uid, claims = {}) {
                 for (const k of Object.keys(claims)) if (RESERVED.has(k)) throw new Error('예약된 claim: ' + k);

@@ -10,7 +10,6 @@
 const express = require('express');
 const crypto = require('node:crypto');
 const U = require('./shared/util');
-const { K } = require('./shared/redis');
 const { wrap } = require('./auth');   // 동의 판 번호도 auth.js 가 단일 기준
 
 const MODEL = 'solar-pro-4-260806';
@@ -168,8 +167,6 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, fetc
 
         const text = scrub(raw.trim());
         const key = cacheKey(req.params.rid, text, grade, kinds);
-        // 조회나 생성 전에 반 키 목록에 등록해, 등록 실패로 캐시 키가 미추적 상태가 되지 않게 한다.
-        await redis.hset(K.roomKeys(req.params.rid), { [key]: 1 });
         const hit = U.parseJson(await redis.get(key));
         if (hit && Array.isArray(hit.items)) return res.json({ ...hit, cached: true });
 

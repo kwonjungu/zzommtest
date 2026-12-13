@@ -6,11 +6,9 @@ const { createFakeFb } = require('./fakes/fake-fb');
 const { createFakeRedis } = require('./fakes/fake-redis');
 const { createFakeAuth } = require('./fakes/fake-auth');
 const { createRouter, voteKey } = require('../lib/polls');
-const { K } = require('../lib/shared/redis');
 const { CONSENT_VER } = require('../lib/rooms');
 
 const RID = 'rabcdefghijkl', LID = 'labcdefghijkl', OTHER_RID = 'rotherroomxxx', OTHER_LID = 'lzzzzzzzzzzzz';
-const lessonKeyIndex = lid => K.lessonKeys ? K.lessonKeys(lid) : `class:lessonkeys:${lid}`;
 
 async function setup({ clock = { t: 1_800_000_000_000 } } = {}) {
     const fb = createFakeFb(), redis = createFakeRedis();
@@ -41,12 +39,6 @@ test('선택형 만들기, 답하기, 첫 답만, 공개 전에는 문서에 집
     const t = await setup();
     try {
         const pid = await mk(t, { kind: 'choice', question: '가장 큰 도형은?', options: ['삼각형', '사각형', '원'] });
-        const roomKeyIndex = await t.redis.hgetall(K.roomKeys(RID));
-        const lessonKeys = await t.redis.hgetall(lessonKeyIndex(LID));
-        assert.strictEqual(roomKeyIndex[voteKey(LID, pid)], '1');
-        assert.strictEqual(roomKeyIndex[`class:pollcount:${LID}`], '1');
-        assert.strictEqual(lessonKeys[voteKey(LID, pid)], '1');
-        assert.strictEqual(lessonKeys[`class:pollcount:${LID}`], '1');
         let r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 }, 3);
         assert.strictEqual(r.status, 200);
         const body = await r.json();
@@ -64,36 +56,6 @@ test('선택형 만들기, 답하기, 첫 답만, 공개 전에는 문서에 집
         const tl = await (await t.teacher(`/lessons/${LID}/polls/${pid}/tally`, null, 'GET')).json();
         assert.deepStrictEqual(tl.counts, [0, 2, 0]); assert.strictEqual(tl.total, 2);
     } finally { t.srv.close(); }
-});
-
-test('반 또는 수업 인덱스 등록 실패 시 문항 카운터, 원표, Firestore 문서를 만들지 않음', async () => {
-    for (const failIndex of ['room', 'lesson']) {
-        const t = await setup();
-        try {
-            if (failIndex === 'room') t.redis.failNext('hset');
-            else {
-                const hset = t.redis.hset.bind(t.redis);
-                t.redis.hset = async (key, fields) => {
-                    if (key === lessonKeyIndex(LID)) throw new Error('lesson index write failed');
-                    return hset(key, fields);
-                };
-            }
-            const r = await t.teacher(`/lessons/${LID}/polls`, { kind: 'ox', question: 'q' });
-            assert.ok(r.status >= 500, `${failIndex} 인덱스 등록 실패가 요청을 중단해야 함`);
-            assert.strictEqual(await t.redis.get(`class:pollcount:${LID}`), null);
-            assert.deepStrictEqual(t.redis.keysLike(/^class:poll:/), []);
-            assert.deepStrictEqual([...t.fb.docs.keys()].filter(path => path.startsWith(`class_lessons/${LID}/polls/`)), []);
-            if (failIndex === 'room') {
-                assert.strictEqual(await t.redis.hgetall(K.roomKeys(RID)), null);
-                assert.strictEqual(await t.redis.hgetall(lessonKeyIndex(LID)), null);
-            } else {
-                const roomKeys = await t.redis.hgetall(K.roomKeys(RID));
-                assert.ok(roomKeys[`class:pollcount:${LID}`]);
-                assert.ok(Object.keys(roomKeys).some(key => key.startsWith(`class:poll:${LID}:`)));
-                assert.strictEqual(await t.redis.hgetall(lessonKeyIndex(LID)), null);
-            }
-        } finally { t.srv.close(); }
-    }
 });
 
 test('공개하면 집계가 문서에 처음 적히고 마감된다, 공개 뒤 답은 거절', async () => {

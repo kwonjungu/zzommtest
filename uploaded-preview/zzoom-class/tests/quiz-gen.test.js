@@ -7,7 +7,6 @@ const { createFakeFb } = require('./fakes/fake-fb');
 const { createFakeRedis } = require('./fakes/fake-redis');
 const { createFakeAuth } = require('./fakes/fake-auth');
 const Q = require('../lib/quiz-gen');
-const { K } = require('../lib/shared/redis');
 const { CONSENT_VER } = require('../lib/auth');
 
 const RID = 'rabcdefghijk1';
@@ -63,22 +62,7 @@ test('같은 글, 학년, 종류는 캐시로 다시 부르지 않고, 학년이
         assert.strictEqual(s.calls.length, 1);
         await s.gen({ text: TEXT, grade: 5, kinds: ['ox', 'mc4', 'short'] });
         assert.strictEqual(s.calls.length, 2);
-        const roomKeys = s.redis.data.get(K.roomKeys(RID)).v;
-        assert.strictEqual(roomKeys.get(Q.cacheKey(RID, Q.scrub(TEXT), 4, ['mc4', 'ox', 'short'])), '1');
-        assert.strictEqual(roomKeys.get(Q.cacheKey(RID, Q.scrub(TEXT), 5, ['mc4', 'ox', 'short'])), '1');
         assert.ok([...s.redis.data.keys()].every(k => k.startsWith('class:')));
-    } finally { s.close(); }
-});
-
-test('캐시 키 색인 등록에 실패하면 캐시를 만들거나 Solar를 호출하지 않는다', async () => {
-    const s = await setup();
-    try {
-        const cache = Q.cacheKey(RID, Q.scrub(TEXT), 4, ['mc4', 'ox', 'pair', 'short']);
-        s.redis.failNext('hset');
-        const r = await s.gen({ text: TEXT, grade: 4 });
-        assert.strictEqual(r.status, 500);
-        assert.strictEqual(s.redis.data.has(cache), false);
-        assert.strictEqual(s.calls.length, 0);
     } finally { s.close(); }
 });
 

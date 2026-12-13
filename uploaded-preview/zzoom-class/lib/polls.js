@@ -97,21 +97,13 @@ function createRouter({ fb, redis, auth, now = Date.now, lessonGuard } = {}) {
             U.check(options.length >= 2 && options.length <= LIMIT.options, 400, 'bad_options', `보기는 2개에서 ${LIMIT.options}개까지예요.`);
         } else if (kind === 'ox') options = OX.slice();
         const t = now(), pid = U.newId('p');
-        const countKey = `class:pollcount:${lid}`;
-        const vKey = voteKey(lid, pid);
-        const pollKeys = { [countKey]: 1, [vKey]: 1 };
-        // 수업 키 인덱스가 아직 없는 구버전 테스트 환경에서도 Team12 키 형식을 사용한다.
-        const lessonKeyIndex = K.lessonKeys ? K.lessonKeys(lid) : `class:lessonkeys:${lid}`;
-        // 인덱스 등록에 실패하면 카운터나 원표를 만들지 않는다.
-        await redis.hset(K.roomKeys(lesson.rid), pollKeys);
-        await redis.hset(lessonKeyIndex, pollKeys);
         // 수업당 문항 수 상한(문서 수와 Redis 키 수를 묶어 둔다)
-        const cnt = Number(await redis.incr(countKey));
-        if (cnt === 1) await redis.expire(countKey, KEEP_SEC);
+        const cnt = Number(await redis.incr(`class:pollcount:${lid}`));
+        if (cnt === 1) await redis.expire(`class:pollcount:${lid}`, KEEP_SEC);
         U.check(cnt <= LIMIT.perLesson, 409, 'poll_limit', `한 수업에 문항은 ${LIMIT.perLesson}개까지예요.`);
         const doc = { kind, question, status: 'open', shown: false, createdAt: t, ...(options ? { options } : {}) };
-        await redis.hset(vKey, { '#status': 'open', '#kind': kind, '#n': String(options ? options.length : 0) });
-        await redis.expire(vKey, KEEP_SEC);
+        await redis.hset(voteKey(lid, pid), { '#status': 'open', '#kind': kind, '#n': String(options ? options.length : 0) });
+        await redis.expire(voteKey(lid, pid), KEEP_SEC);
         await fb.set(pollPath(lid, pid), doc);
         res.status(201).json({ pid, poll: doc });
     }));

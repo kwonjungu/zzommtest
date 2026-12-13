@@ -6,8 +6,6 @@ const express = require('express');
 const { createFakeFb } = require('./fakes/fake-fb');
 const { createFakeRedis } = require('./fakes/fake-redis');
 const { createFakeAuth } = require('./fakes/fake-auth');
-const { K } = require('../lib/shared/redis');
-const { withTeacherLock, withdrawTeacher, teacherLockKey } = require('../lib/rooms');
 const { createRouter, assertLessonWritable, AUTO_CLOSE_MS } = require('../lib/lessons');
 
 const RID = 'rabcdefghijk1', RID2 = 'rzzzzzzzzzzz2';
@@ -51,70 +49,6 @@ test('수업 열기: live, closeAt=열기+3시간, 권한 문서 liveLid 만 바
         assert.strictEqual(a.liveLid, lid);
         assert.deepStrictEqual(a.seats['3'], { ver: 1, sid: SID3 });
     } finally { s.close(); }
-});
-
-test('purge 가 UID 잠금을 먼저 얻으면 대기 중인 열기는 거절되고 orphan 을 만들지 않는다', async () => {
-    const s = await setup();
-    let unlock;
-    try {
-        const held = withTeacherLock(s.redis, 'u1', async () => new Promise(resolve => { unlock = resolve; }), { waitMs: 1000 });
-        while (!unlock) await new Promise(resolve => setImmediate(resolve));
-
-        const key = teacherLockKey('u1');
-        const originalSet = s.redis.set.bind(s.redis);
-        let attempted;
-        const waiting = new Promise(resolve => { attempted = resolve; });
-        s.redis.set = async (k, ...args) => { if (k === key) attempted(); return originalSet(k, ...args); };
-        const opening = s.call('POST', `/rooms/${RID}/lessons`, { teacher: 'u1' });
-        await waiting;
-        // 잠금을 쥔 purge 가 먼저 반과 권한 문서를 제거한 상황을 재현한다.
-        await s.fb.update(`class_rooms/${RID}`, { owner: '', status: 'deleting' });
-        await s.fb.delete(`class_rooms/${RID}/access/now`);
-        await s.fb.delete(`class_rooms/${RID}`);
-        unlock();
-
-        const r = await opening;
-        await held;
-        assert.notStrictEqual(r.status, 201);
-        assert.strictEqual(s.fb.docs.has(`class_rooms/${RID}/access/now`), false);
-        assert.strictEqual(s.fb.docs.has(`class_rooms/${RID}`), false);
-        assert.deepStrictEqual([...s.fb.docs.keys()].filter(p => p.startsWith('class_lessons/')), []);
-    } finally { if (unlock) unlock(); s.close(); }
-});
-
-test('열기가 UID 잠금을 먼저 얻으면 purge 대기 후 새 수업을 대기열에 넣는다', async () => {
-    const s = await setup();
-    let releaseWrite, reachedWrite;
-    const atWrite = new Promise(resolve => { reachedWrite = resolve; });
-    const allowWrite = new Promise(resolve => { releaseWrite = resolve; });
-    try {
-        s.fb.hooks.beforeWrite = async (op, paths) => {
-            if (op === 'tx' && paths.some(p => p.startsWith('class_lessons/'))) {
-                s.fb.hooks.beforeWrite = null;
-                reachedWrite();
-                await allowWrite;
-            }
-        };
-        const opening = s.call('POST', `/rooms/${RID}/lessons`, { teacher: 'u1' });
-        await atWrite;
-
-        const key = teacherLockKey('u1');
-        const originalSet = s.redis.set.bind(s.redis);
-        let attempted;
-        const waiting = new Promise(resolve => { attempted = resolve; });
-        s.redis.set = async (k, ...args) => { if (k === key) attempted(); return originalSet(k, ...args); };
-        const purging = withdrawTeacher({ fb: s.fb, redis: s.redis, now: s.clock.now }, 'u1', { waitMs: 1000 });
-        await waiting; // purge 의 잠금 획득 시도가 확인된 뒤 수업 쓰기를 진행한다.
-        releaseWrite();
-
-        const opened = await opening;
-        assert.strictEqual(opened.status, 201);
-        const result = await purging;
-        assert.strictEqual(result.rooms, 1);
-        const queue = await s.redis.hgetall(K.purge);
-        assert.ok(queue && queue[opened.body.lid], '새 수업이 purge 대기열에 있어야 합니다.');
-        assert.ok(queue && queue[RID], '반도 purge 대기열에 있어야 합니다.');
-    } finally { releaseWrite(); s.close(); }
 });
 
 test('반당 진행 수업 하나: 두 번째 열기는 409 와 기존 lid', async () => {

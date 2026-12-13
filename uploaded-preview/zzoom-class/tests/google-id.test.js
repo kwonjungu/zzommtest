@@ -27,7 +27,6 @@ function verifier(extra = {}) {
     const v = createGoogleVerifier({
         projectId: PROJECT, now: () => T0,
         fetchImpl: async () => { fetches++; return { ok: true, headers: { get: () => 'public, max-age=600' }, json: async () => ({ k1: pubPem }) }; },
-        testMode: true, // 독립 RSA/JWT 단위시험이며 Firebase Auth 상태 조회는 의도적으로 생략
         ...extra
     });
     return { v, fetches: () => fetches };
@@ -75,7 +74,6 @@ test('감사 F12: 모르는 kid 를 잇달아 보내도 인증서 다시 받기�
     let fetches = 0;
     const v = createGoogleVerifier({
         projectId: PROJECT, now: () => t,
-        testMode: true, // 독립 JWT 시험 모드
         fetchImpl: async () => { fetches++; return { ok: true, headers: { get: () => 'public, max-age=600' }, json: async () => ({ k1: pubPem }) }; }
     });
     await v.verify(sign(good()));
@@ -84,60 +82,4 @@ test('감사 F12: 모르는 kid 를 잇달아 보내도 인증서 다시 받기�
     t += 61000;
     await assert.rejects(v.verify(sign(good({ exp: t / 1000 + 3000 }), { kid: 'fake' })), e => e.code === 'id_token_kid');
     assert.strictEqual(fetches, 3, '60초 뒤에는 다시 한 번');
-});
-
-function revocationVerifier(lookupAuthUser) {
-    return createGoogleVerifier({
-        projectId: PROJECT,
-        now: () => T0,
-        requireRevocation: true,
-        lookupAuthUser,
-        fetchImpl: async () => ({ ok: true, headers: { get: () => 'public, max-age=600' }, json: async () => ({ k1: pubPem }) })
-    });
-}
-
-test('운영 모드에서 lookupAuthUser가 없으면 verifier 생성이 실패한다', () => {
-    assert.throws(() => createGoogleVerifier({ projectId: PROJECT }), e => e.code === 'auth_lookup_required');
-    assert.throws(() => createGoogleVerifier({ projectId: PROJECT, requireRevocation: true }), e => e.code === 'auth_lookup_required');
-});
-
-test('폐기된 ID 토큰은 Firebase validSince보다 auth_time이 앞서면 거절한다', async () => {
-    let lookedUpUid = '';
-    const v = revocationVerifier(async uid => {
-        lookedUpUid = uid;
-        return { validSince: T0 / 1000 - 5, disabled: false, email: 'must-not-be-returned@example.invalid' };
-    });
-    await assert.rejects(v.verify(sign(good())), e => e.status === 401 && e.code === 'id_token_revoked');
-    assert.equal(lookedUpUid, 'uid123');
-});
-
-test('disabled Firebase Auth 사용자는 유효한 서명이어도 거절한다', async () => {
-    const v = revocationVerifier(async () => ({ validSince: T0 / 1000 - 30, disabled: true }));
-    await assert.rejects(v.verify(sign(good())), e => e.status === 401 && e.code === 'auth_user_disabled');
-});
-
-test('Firebase Auth에 없는 사용자는 거절한다', async () => {
-    const v = revocationVerifier(async () => null);
-    await assert.rejects(v.verify(sign(good())), e => e.status === 401 && e.code === 'auth_user_missing');
-});
-
-test('Firebase Auth 조회 장애나 잘못된 상태 응답은 fail-closed 503이다', async () => {
-    const down = revocationVerifier(async () => { throw new Error('private backend detail'); });
-    await assert.rejects(down.verify(sign(good())), e => e.status === 503 && e.code === 'auth_lookup_unavailable' && !e.message.includes('private backend detail'));
-    const invalid = revocationVerifier(async () => ({ disabled: false }));
-    await assert.rejects(invalid.verify(sign(good())), e => e.status === 503 && e.code === 'auth_lookup_unavailable');
-});
-
-test('유효한 Google 토큰은 enabled 사용자의 validSince 이후일 때만 허용하고 프로필 필드를 반환하지 않는다', async () => {
-    let lookedUpUid = '';
-    const v = revocationVerifier(async uid => {
-        lookedUpUid = uid;
-        return { validSince: new Date((T0 / 1000) - 20).toISOString(), disabled: false };
-    });
-    const result = await v.verify(sign(good({ name: 'profile name', email: 'private@example.invalid', picture: 'https://example.invalid/photo' })));
-    assert.equal(lookedUpUid, 'uid123');
-    assert.deepEqual(result, { uid: 'uid123', exp: T0 / 1000 + 3000 });
-    assert.equal(Object.hasOwn(result, 'name'), false);
-    assert.equal(Object.hasOwn(result, 'email'), false);
-    assert.equal(Object.hasOwn(result, 'picture'), false);
 });

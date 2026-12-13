@@ -10,7 +10,6 @@ const FB = n => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${n}.js`;
 const DB_NAME = 'zzoom';               // 쭘과 같은 서울 DB. 서버 lib/shared/fb.js 와 같아야 한다
 const REFRESH_MS = 50 * 60000;         // 맞춤 토큰 1시간, 50분마다 갱신
 const PASS_KEY = 'class_pass';         // 학생 출입증 {pass, rid, no, nick, personal}
-const FIREBASE_CONFIG_KEYS = ['apiKey', 'authDomain', 'projectId', 'appId', 'storageBucket', 'messagingSenderId'];
 
 export class ApiError extends Error {
   constructor(status, code, message, extra = {}) {
@@ -19,14 +18,13 @@ export class ApiError extends Error {
 }
 
 // ================= 기본 요청 =================
-async function request(method, path, { body, headers = {}, timeout = 20000, cache } = {}) {
+async function request(method, path, { body, headers = {}, timeout = 20000 } = {}) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeout);
   let r;
   try {
     r = await fetch('/api' + path, {
       method, signal: ctl.signal,
-      ...(cache ? { cache } : {}),
       headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
@@ -41,36 +39,6 @@ async function request(method, path, { body, headers = {}, timeout = 20000, cach
   }
   return j || {};
 }
-
-// 공개 런타임 설정은 Firebase와 단계/동의 흐름에서 함께 쓴다. 설정이 빠진 구버전 서버에서는 안전하게 0단계로 둔다.
-let configPromise = null;
-export function runtimeConfig({ refresh = false } = {}) {
-  if (refresh) configPromise = null;
-  if (!configPromise) {
-    const pending = request('GET', '/config', { cache: 'no-store' }).then(raw => {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new ApiError(503, 'bad_config', '서비스 설정을 가져오지 못했어요.');
-      }
-      const phaseValue = Number(raw.phase);
-      const consentValue = Number(raw.consentVersion);
-      return Object.freeze({
-        ...raw,
-        phase: Number.isInteger(phaseValue) && phaseValue >= 0 ? phaseValue : 0,
-        consentVersion: Number.isInteger(consentValue) && consentValue > 0 ? consentValue : 1
-      });
-    });
-    configPromise = pending;
-    pending.catch(() => { if (configPromise === pending) configPromise = null; });
-  }
-  return configPromise;
-}
-
-async function requirePhaseOne() {
-  const cfg = await runtimeConfig();
-  if (cfg.phase < 1) throw new ApiError(503, 'phase_not_ready', '학생 입장과 반 만들기는 아직 준비 중이에요.');
-  return cfg;
-}
-
 // 429 는 서버가 알려 준 시간(없으면 1~5초 흩뜨려) 뒤 한 번 더(설계서 5-2)
 async function withRetry429(fn) {
   try { return await fn(); }
@@ -83,36 +51,21 @@ async function withRetry429(fn) {
 }
 
 // ================= Firebase =================
-let authp = null;
 let fbp = null;
-export function firebaseAuth() {
-  if (authp) return authp;
-  authp = (async () => {
-    const cfg = await runtimeConfig();
-    if (!cfg.apiKey) throw new ApiError(503, 'no_firebase_config', '실시간 연결 설정을 가져오지 못했어요.');
-    const firebaseOptions = Object.fromEntries(FIREBASE_CONFIG_KEYS.map(key => [key, cfg[key] || '']));
-    const [A, Au] = await Promise.all([import(FB('app')), import(FB('auth'))]);
-    const gApp = A.getApps().find(a => a.name === '[DEFAULT]') || A.initializeApp(firebaseOptions);
-    const gAuth = Au.getAuth(gApp);
-    return { A, Au, gApp, gAuth, firebaseOptions };
-  })();
-  authp.catch(() => { authp = null; });
-  return authp;
-}
-
-// Realtime DB SDK is loaded only when a class-app session or Firestore subscription is needed.
 export function firebase() {
   if (fbp) return fbp;
   fbp = (async () => {
-    const auth = await firebaseAuth();
-    const F = await import(FB('firestore'));
-    const { A, Au, firebaseOptions } = auth;
-    const cApp = A.getApps().find(a => a.name === 'class') || A.initializeApp(firebaseOptions, 'class');
+    const cfg = await request('GET', '/config');
+    if (!cfg || !cfg.apiKey) throw new ApiError(503, 'no_firebase_config', '실시간 연결 설정을 가져오지 못했어요.');
+    const [A, Au, F] = await Promise.all([import(FB('app')), import(FB('auth')), import(FB('firestore'))]);
+    const gApp = A.getApps().find(a => a.name === '[DEFAULT]') || A.initializeApp(cfg);
+    const gAuth = Au.getAuth(gApp);
+    const cApp = A.getApps().find(a => a.name === 'class') || A.initializeApp(cfg, 'class');
     let cAuth;
     try { cAuth = Au.initializeAuth(cApp, { persistence: Au.inMemoryPersistence }); } catch { cAuth = Au.getAuth(cApp); }
     // 공용 기기가 기본이라 Firestore 오프라인 저장을 켜지 않는다(설계서 5-3). 메모리 캐시만.
     const db = F.getFirestore(cApp, DB_NAME);
-    return { ...auth, F, cApp, cAuth, db };
+    return { A, Au, F, gApp, gAuth, cApp, cAuth, db };
   })();
   fbp.catch(() => { fbp = null; });
   return fbp;
@@ -120,7 +73,7 @@ export function firebase() {
 
 // ---- 교사 구글 로그인(기본 앱) ----
 export async function googleSignIn() {
-  const f = await firebaseAuth();
+  const f = await firebase();
   const p = new f.Au.GoogleAuthProvider();
   p.setCustomParameters({ prompt: 'select_account' });
   try { await f.Au.signInWithPopup(f.gAuth, p); }
@@ -134,39 +87,20 @@ export async function googleSignIn() {
   }
 }
 export async function googleUser() {
-  const f = await firebaseAuth();
+  const f = await firebase();
   if (f.gAuth.currentUser) return f.gAuth.currentUser;
   // 새로 고침 뒤에는 기본 앱이 저장된 로그인을 되살릴 때까지 잠깐 기다린다
   return new Promise(res => { const off = f.Au.onAuthStateChanged(f.gAuth, u => { off(); res(u); }); });
 }
 export async function googleSignOut() {
-  setExpectedTeacherUid('');
-  try {
-    const f = await firebaseAuth();
-    try { await f.Au.signOut(f.gAuth); } catch { /* 무시 */ }
-  } catch { /* 설정이 없는 미리보기에서도 로컬 로그아웃 상태는 정리 */ }
+  const f = await firebase();
+  try { await f.Au.signOut(f.gAuth); } catch { /* 무시 */ }
   await classSignOut();
 }
-let expectedTeacherUid = '';
-export function setExpectedTeacherUid(uid) {
-  expectedTeacherUid = uid ? String(uid) : '';
-}
-
 async function teacherHeaders() {
-  const expectedUid = expectedTeacherUid;
-  if (!expectedUid) throw new ApiError(0, 'teacher_uid_required', '교사 계정을 확인한 뒤 다시 시도해 주세요.');
   const u = await googleUser();
   if (!u) throw new ApiError(401, 'login_required', '다시 로그인해 주세요.');
-  if (String(u.uid) !== expectedUid || expectedTeacherUid !== expectedUid) {
-    throw new ApiError(0, 'account_changed', '로그인 계정이 바뀌었어요. 다시 확인해 주세요.');
-  }
-  const token = await u.getIdToken();
-  // 계정이 토큰 발급 도중 바뀌면 해당 토큰도 요청에 싣지 않는다.
-  const current = await googleUser();
-  if (!current || String(current.uid) !== expectedUid || expectedTeacherUid !== expectedUid) {
-    throw new ApiError(0, 'account_changed', '로그인 계정이 바뀌었어요. 다시 확인해 주세요.');
-  }
-  return { Authorization: 'Bearer ' + token };
+  return { Authorization: 'Bearer ' + await u.getIdToken() };
 }
 // 동의 판 번호가 바뀌면 서버는 교사 쓰기 어디서든 403 consent_required 를 준다(감사 2차 N3). 한 곳에서 동의 화면으로 돌린다.
 let consentHandler = null;
@@ -217,7 +151,7 @@ export const teacherSession = () => tcall('POST', '/teacher/session', {});
 export const teacherConsent = (ver, name) => tcall('POST', '/teacher/consent', { ver, agree: true, name });
 export const teacherLeave = () => tcall('DELETE', '/teacher');
 // { room: {rid, name, seats, settings, createdAt}, codes: [{no, code:'ABCD-EFGH'}], note } — 코드 원문은 이 응답에서 한 번만
-export const createRoom = async (name, seats) => { await requirePhaseOne(); return tcall('POST', '/rooms', { name, seats }); };
+export const createRoom = (name, seats) => tcall('POST', '/rooms', { name, seats });
 export const reissueCode = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/reissue`, {});   // { no, code, ver }
 export const reassignSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/reassign`, {}); // { no, code, ver }
 export const kickSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/kick`, {});         // { no, blockedUntil, ver }
@@ -271,10 +205,7 @@ export function clearPass() {
 }
 const passHeaders = () => { const p = loadPass(); return p ? { 'X-Class-Pass': p.pass } : {}; };
 export const passValue = () => loadPass()?.pass || '';
-export const studentCall = async (method, path, body) => {
-  await requirePhaseOne();
-  return request(method, path, { body: body ?? (method === 'GET' ? undefined : {}), headers: passHeaders() });
-};
+export const studentCall = (method, path, body) => request(method, path, { body: body ?? (method === 'GET' ? undefined : {}), headers: passHeaders() });
 // 자동 퀴즈 문항 만들기(교사, Solar). 글은 교사 브라우저에서 뽑아 보낸다(설계서 7-6)
 export const quizGenerate = (rid, text, grade, kinds) => tcall('POST', `/rooms/${enc(rid)}/quiz/generate`, { text, grade, kinds });
 
@@ -287,7 +218,6 @@ function flatTokens(r) {
 // 학생 입장. 서버 응답 { pass, rid, no, nick, roomName, personalDevices, token:{token,until}, lesson:{lid,token,until}|null }
 // 오류: 404 code_wrong, 403 blocked({until}), 409 nick_required({no}), 429 rate_limited
 export async function join(code, nick) {
-  await requirePhaseOne();
   const raw = await withRetry429(() => request('POST', '/join', { body: { code, ...(nick ? { nick } : {}) } }));
   const r = flatTokens(raw);
   savePass({ pass: r.pass, rid: r.rid, no: r.no, nick: r.nick || nick || '', personal: !!r.personalDevices, roomName: r.roomName || '' });
@@ -302,12 +232,10 @@ export async function refresh() {
     const r = await teacherToken(classCtx.rid, classCtx.lid);
     return { token: r.token, lid: classCtx.lid };
   }
-  await requirePhaseOne();
   return flatTokens(await request('POST', '/refresh', { body: {}, headers: passHeaders() }));
 }
 // 저장된 출입증으로 다시 들어가기(새로 고침, 무선망 끊김 뒤)
 export async function studentResume(onLesson) {
-  await requirePhaseOne();
   const p = loadPass();
   if (!p) return null;
   const r = await refresh();
@@ -318,7 +246,6 @@ export async function studentResume(onLesson) {
 }
 // 학생이 수업에 들어갈 때: 수업 토큰으로 'class' 앱 다시 로그인
 export async function studentEnterLesson(lid, onLesson) {
-  await requirePhaseOne();
   const r = await refresh();
   if (!r.lid || r.lid !== lid) return { lid: r.lid };
   await classSignIn(r.token);

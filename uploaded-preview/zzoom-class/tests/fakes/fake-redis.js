@@ -6,8 +6,7 @@ const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
 
 function createFakeRedis({ now = Date.now } = {}) {
     const data = new Map();   // key → {v, exp}
-    const calls = { n: 0, evals: [], scans: [] };
-    const scanSnapshots = new Map();
+    const calls = { n: 0, evals: [] };
     let down = false;
     const failing = new Map(); // 명령 이름 → 남은 실패 횟수
     const live = k => { const e = data.get(k); if (!e) return null; if (e.exp && e.exp <= now()) { data.delete(k); return null; } return e; };
@@ -122,23 +121,6 @@ function createFakeRedis({ now = Date.now } = {}) {
         async hgetall(k) { touch('hgetall'); return cmd.hgetall(k); },
         async hdel(k, ...fs) { touch('hdel'); return cmd.hdel(k, ...fs); },
         async hincrby(k, f, by) { touch('hincrby'); return cmd.hincrby(k, f, by); },
-        async scan(cursor = '0', { match = '*', count = 10 } = {}) {
-            touch('scan');
-            const matcher = new RegExp('^' + String(match).split('*').map(part => part.replace(/[|\\{}()[\]^$+?.]/g, '\\$&')).join('.*') + '$');
-            const scanId = String(match);
-            if (String(cursor) === '0' || !scanSnapshots.has(scanId)) {
-                scanSnapshots.set(scanId, [...data.keys()].filter(k => live(k)).sort());
-            }
-            const all = scanSnapshots.get(scanId);
-            const start = Math.max(0, Number(cursor) || 0);
-            const size = Math.max(1, Number(count) || 10);
-            const scanned = all.slice(start, start + size);
-            const page = scanned.filter(k => live(k) && matcher.test(k));
-            const next = start + size < all.length ? String(start + size) : '0';
-            if (next === '0') scanSnapshots.delete(scanId);
-            calls.scans.push({ cursor: String(cursor), match, count: size, scanned: scanned.length, returned: page.length });
-            return [next, page];
-        },
         async eval(script, keys, args) {
             touch('eval');
             calls.evals.push(/^-- zz:(\w+)/.exec(script)?.[1] || '?');

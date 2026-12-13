@@ -22,7 +22,7 @@ const { claimsFor } = require('./shared/tokens');
 const { wrap, accessPath, CONSENT_VER } = require('./auth');   // 동의 판 번호는 auth.js 한 곳에 둔다(ownRoom 도 확인, 감사 F6)
 const MAX_STUDENTS = 30;          // 교사 계정당 학생 칸 합계(사용자 결정)
 const BLOCK_MS = 24 * 3600000;    // 퇴장 막힘 24시간(사용자 결정)
-const RATE = { joinGoodIpPerMin: 400, joinBadIpPerMin: 30, joinDevicePerMin: 10, teacherPerMin: 60, teacherWithdrawPerMin: 3, refreshPerMin: 10 };
+const RATE = { joinGoodIpPerMin: 400, joinBadIpPerMin: 30, joinDevicePerMin: 10, teacherPerMin: 60, refreshPerMin: 10 };
 const NAME_MAX = 30, NICK_MAX = 10, TEACHER_NAME_MAX = 20;
 
 const roomPath = rid => `class_rooms/${rid}`;
@@ -31,57 +31,7 @@ const teacherPath = uid => `class_teachers/${uid}`;
 // 반의 번호별 코드 HMAC(탈퇴, 코드 새로 뽑기 때 옛 색인을 지우려고). 키 이름은 shared/redis K 에 없어 여기서 만든다(보고에 적음).
 const roomCodesKey = rid => K.roomCodes(rid);
 const seatLockKey = (rid, no) => `class:lock:${rid}:${no}`;
-const teacherLockKey = uid => `class:lock:teacher:${U.sha256('t:' + uid).slice(0, 24)}`;   // 동의, 반 만들기, 탈퇴를 직렬화(공유 Redis)
-const TEACHER_LOCK_TTL_SEC = 180;
-const TEACHER_LOCK_RENEW = `-- class:teacher_lock_renew
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
-end
-return 0`;
-const TEACHER_LOCK_RELEASE = `-- class:teacher_lock_release
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  return redis.call('DEL', KEYS[1])
-end
-return 0`;
-
-function withTeacherLock(redis, uid, fn, { waitMs = 0, ttlSec = TEACHER_LOCK_TTL_SEC } = {}) {
-    const key = teacherLockKey(uid), token = U.rand(24), deadline = Date.now() + waitMs;
-    return (async () => {
-        let acquired = false;
-        do {
-            acquired = !!(await redis.set(key, token, { nx: true, ex: ttlSec }));
-            if (acquired) break;
-            if (Date.now() >= deadline) U.fail(409, 'teacher_busy', '교사 계정 자료를 처리 중이에요. 잠시 뒤 다시 해 주세요.');
-            await new Promise(resolve => setTimeout(resolve, Math.min(50, Math.max(1, deadline - Date.now()))));
-        } while (!acquired);
-
-        let lost = false, renewing = null, released = false;
-        const renew = async () => {
-            if (lost || released) return false;
-            if (!renewing) renewing = redis.eval(TEACHER_LOCK_RENEW, [key], [token, String(ttlSec)])
-                .then(v => { if (Number(v) !== 1) lost = true; return !lost; })
-                .catch(() => { lost = true; return false; })
-                .finally(() => { renewing = null; });
-            return renewing;
-        };
-        const timer = setInterval(() => { void renew(); }, Math.max(10, Math.floor(ttlSec * 1000 / 3)));
-        timer.unref?.();
-        const lease = {
-            assertOwned: async () => {
-                if (!(await renew())) U.fail(409, 'teacher_lock_lost', '교사 계정 잠금이 만료됐어요. 다시 시도해 주세요.');
-            },
-            release: async () => {
-                if (released) return;
-                released = true;
-                clearInterval(timer);
-                if (renewing) await renewing;
-                try { await redis.eval(TEACHER_LOCK_RELEASE, [key], [token]); } catch { /* lease expires automatically */ }
-            }
-        };
-        try { return await fn(lease); }
-        finally { await lease.release(); }
-    })();
-}
+const teacherLockKey = uid => `class:lock:teacher:${U.sha256('t:' + uid).slice(0, 24)}`;   // 반 만들기 잠금(감사 2차 N7)   // 좌석 바꾸기 잠금(감사 F2: 새로 뽑기를 겹쳐 누르면 옛 코드가 살아남음)
 // 맞춤 토큰 uid 를 고정한다(감사 F10: 토큰마다 새 uid 면 Firebase 인증 사용자가 쌓임). 번호나 별명은 넣지 않는다
 const tokenUid = seed => 'cl_' + U.sha256('uid:' + seed).slice(0, 20);
 
@@ -101,55 +51,42 @@ function clientIp(req, env = process.env) {
     return req.socket?.remoteAddress || 'unknown';
 }
 
-// 교사 탈퇴와 오래된 교사 정리에서 class_ 자료를 대기열에 넣는다.
-// 과거 배포의 Auth 삭제 재시도 항목은 남아 있을 수 있으나 공유 Firebase Auth 계정은 삭제하지 않는다.
-const AUTH_RETRY_KEY = 'class:authretry';
-async function withdrawTeacher({ fb, redis, now = Date.now }, uid, { idleBefore, waitMs = 30000 } = {}) {
-    return withTeacherLock(redis, uid, async lease => {
-        const teacher = await fb.get(teacherPath(uid));
-        await lease.assertOwned();
-        if (idleBefore !== undefined && (!teacher || !(Number(teacher.lastLoginAt) < idleBefore))) {
-            return { rooms: 0, skipped: 'active' };
-        }
-        const rs = await fb.query('class_rooms', { where: [['owner', '==', uid]] });
-        const t = now();
-        const queue = {};
-        // 먼저 관련 수업을 모두 조회하고 대기열을 기록한다. 기록에 실패하면 자료 변경은 시작하지 않는다.
-        for (const d of rs) {
-            const lessons = await fb.query('class_lessons', { where: [['rid', '==', d.id]] });
-            for (const lesson of lessons) queue[lesson.id] = t;
-            queue[d.id] = t;
-        }
-        if (Object.keys(queue).length) {
-            await lease.assertOwned();
-            await redis.hset(K.purge, queue);
-        }
-
-        for (const d of rs) {
-            const rid = d.id;
-            await lease.assertOwned();
-            const codes = (await redis.hgetall(roomCodesKey(rid))) || {};
-            for (const h of Object.values(codes)) await redis.del(K.code(String(h)));
-            await redis.del(roomCodesKey(rid));
-            await lease.assertOwned();
-            await fb.runTransaction(async tx => {
-                const acc = await tx.get(accessPath(rid));
-                if (!acc) return;
-                const seats = {};
-                for (const [no, v] of Object.entries(acc.seats || {})) seats[no] = { ...v, ver: (v.ver || 0) + 1 };
-                tx.update(accessPath(rid), { liveLid: '', seats });
-            });
-            await lease.assertOwned();
-            await fb.update(roomPath(rid), { owner: '', status: 'deleting', deletedAt: t });
-        }
-        // Firebase Auth 는 다른 공유 서비스에서도 쓰므로 계정 자체는 삭제하지 않는다.
-        await lease.assertOwned();
-        await fb.delete(teacherPath(uid));
-        return { rooms: rs.length };
-    }, { waitMs });
+// 교사 탈퇴(화면의 탈퇴 단추, 그리고 1년 동안 쓰지 않은 교사 정리 — 감사 3차 L3 가 함께 쓴다)
+// 반마다: 코드 색인 지움, 권한 문서의 모든 좌석 ver 올림(들어와 있던 학생 바로 끊김), 반을 주인 없음과 deleting 으로,
+// 반과 그 반 수업을 정리 대기열에 넣는다(하위 모음은 정리 작업이 지움). 끝으로 동의 기록과 Firebase 인증 기록을 지운다.
+const AUTH_RETRY_KEY = 'class:authretry';   // 인증 기록 삭제를 다시 시도할 교사 uid(해시: uid → 남긴 시각)
+async function withdrawTeacher({ fb, redis, now = Date.now }, uid) {
+    const rs = await fb.query('class_rooms', { where: [['owner', '==', uid]] });
+    const t = now();
+    for (const d of rs) {
+        const rid = d.id;
+        const codes = (await redis.hgetall(roomCodesKey(rid))) || {};
+        for (const h of Object.values(codes)) await redis.del(K.code(String(h)));
+        await fb.runTransaction(async tx => {
+            const acc = await tx.get(accessPath(rid));
+            if (!acc) return;
+            const seats = {};
+            for (const [no, v] of Object.entries(acc.seats || {})) seats[no] = { ...v, ver: (v.ver || 0) + 1 };
+            tx.update(accessPath(rid), { liveLid: '', seats });
+        });
+        await fb.update(roomPath(rid), { owner: '', status: 'deleting', deletedAt: t });
+        const ls = await fb.query('class_lessons', { where: [['rid', '==', rid]], limit: 500 });
+        const q = {};
+        for (const l of ls) q[l.id] = t;
+        q[rid] = t;
+        await redis.hset(K.purge, q);
+    }
+    // Firebase 인증 기록(구글 이메일, 이름, 사진 주소)을 먼저 지운다. 실패하면 class:authretry 에 uid 를 남겨
+    // 정리 작업이 다시 지운다(감사 4차 M2: 동의 기록을 먼저 지우면 다음 실행이 그 교사를 다시 찾지 못함).
+    let authOk = true;
+    try { await fb.deleteAuthUser(uid); }
+    catch (e) { authOk = false; await redis.hset(AUTH_RETRY_KEY, { [uid]: t }); console.warn('[class] 인증 기록 삭제 실패, 다시 시도 목록에 남김:', e.code || e.message); }
+    if (authOk) await redis.hdel(AUTH_RETRY_KEY, uid);
+    await fb.delete(teacherPath(uid));
+    return { rooms: rs.length, authDeleted: authOk };
 }
 
-function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phase = () => 1 }) {
+function createRouter({ fb, redis, auth, now = Date.now, env = process.env }) {
     const router = express.Router();
     router.use(express.json({ limit: '256kb' }));
     const secret = env.CLASS_CODE_SECRET;
@@ -161,29 +98,9 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
     router.use(needFb);
     const minute = () => Math.floor(now() / 60000);
     const retryAfter = () => Math.max(1, Math.ceil((60000 - (now() % 60000)) / 1000));
-    const currentPhase = () => typeof phase === 'function' ? Number(phase()) : Number(phase);
     async function rateMin(id, bucket, max, res) {
-        const safeId = U.sha256('rate-limit:' + String(id));
-        const n = await incrEx(redis, K.rl(safeId, bucket, minute()), 61);
+        const n = await incrEx(redis, K.rl(id, bucket, minute()), 61);
         if (n > max) { res.set('Retry-After', String(retryAfter())); U.fail(429, 'rate_limited', '요청이 너무 많아요. 잠시 뒤에 다시 해요.', { retryAfter: retryAfter() }); }
-    }
-    async function trackRoomKey(rid, key) {
-        U.check(typeof key === 'string' && key.startsWith('class:'), 500, 'invalid_room_key', '반 자료 키가 올바르지 않습니다.');
-        await redis.hset(K.roomKeys(rid), { [key]: '1' });
-    }
-    async function ensureOwnedActiveRoom(uid, rid, lease) {
-        await lease.assertOwned();
-        const room = await fb.get(roomPath(rid));
-        U.check(room && room.owner === uid && room.status !== 'deleting', 409, 'room_unavailable', '반이 삭제되었거나 사용할 수 없습니다.');
-        return room;
-    }
-    async function withActiveRoom(uid, rid, fn) {
-        return withTeacherLock(redis, uid, async lease => {
-            await ensureOwnedActiveRoom(uid, rid, lease);
-            const out = await fn(lease);
-            await ensureOwnedActiveRoom(uid, rid, lease);
-            return out;
-        }, { waitMs: 30000 });
     }
 
     async function issue(seed, claims) {
@@ -204,8 +121,6 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
             const h = codeHash(code);
             const ok = await redis.set(K.code(h), JSON.stringify({ rid, no }), { nx: true, ex: Math.ceil((schoolYearEnd(now()) - now()) / 1000) + 86400 });
             if (ok) {
-                try { await trackRoomKey(rid, K.code(h)); }
-                catch (e) { await redis.del(K.code(h)); throw e; }
                 await redis.hset(roomCodesKey(rid), { [String(no)]: h });
                 // 다시 읽어 색인에 내 해시가 남았는지 본다. 아니면 내 코드는 색인 밖이라 지운다(감사 F2)
                 if (String(await redis.hget(roomCodesKey(rid), String(no))) !== h) { await redis.del(K.code(h)); U.fail(409, 'seat_busy', '그 번호를 바꾸는 중이에요. 다시 해요.'); }
@@ -239,40 +154,24 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
 
     // ---- 교사 ----
     router.post('/teacher/session', auth.teacher(), wrap(async (req, res) => {
-        if (currentPhase() === 0) await rateMin(req.teacher.uid, 'phase0-teacher', 10, res);
-        const session = await withTeacherLock(redis, req.teacher.uid, async lease => {
-            await lease.assertOwned();
-            const t = await fb.get(teacherPath(req.teacher.uid));
-            const consented = !!t && t.consentVer === CONSENT_VER;
-            if (consented) {
-                await lease.assertOwned();
-                await fb.update(teacherPath(req.teacher.uid), { lastLoginAt: now() });
-            }
-            const rooms = currentPhase() === 0 || !consented ? [] : await myRooms(req.teacher.uid, { withLive: true });
-            return { consentVer: CONSENT_VER, consented, name: t?.name || '', rooms, maxStudents: MAX_STUDENTS };
-        });
-        res.json(session);
+        const t = await fb.get(teacherPath(req.teacher.uid));
+        const consented = !!t && t.consentVer === CONSENT_VER;
+        if (t) await fb.update(teacherPath(req.teacher.uid), { lastLoginAt: now() });
+        res.json({ consentVer: CONSENT_VER, consented, name: t?.name || '', rooms: consented ? await myRooms(req.teacher.uid, { withLive: true }) : [], maxStudents: MAX_STUDENTS });
     }));
     router.post('/teacher/consent', auth.teacher(), wrap(async (req, res) => {
-        if (currentPhase() === 0) await rateMin(req.teacher.uid, 'phase0-teacher', 10, res);
         const b = req.body || {};
         U.check(b.ver === CONSENT_VER, 409, 'consent_outdated', '동의 내용이 바뀌었어요. 화면을 새로 고친 뒤 다시 동의해 주세요.', { consentVer: CONSENT_VER });
         U.check(b.agree === true, 400, 'consent_required', '동의해야 반을 만들 수 있어요.');
         const name = U.str(b.name, TEACHER_NAME_MAX);
         U.check(name, 400, 'name_required', '화면에 보일 이름을 적어 주세요.');
-        const out = await withTeacherLock(redis, req.teacher.uid, async lease => {
-            await lease.assertOwned();
-            const old = await fb.get(teacherPath(req.teacher.uid));
-            await lease.assertOwned();
-            await fb.set(teacherPath(req.teacher.uid), { name, consentVer: CONSENT_VER, consentAt: now(), lastLoginAt: now(), createdAt: old?.createdAt || now() });
-            return { ok: true, consentVer: CONSENT_VER, name };
-        });
-        res.json(out);
+        const old = await fb.get(teacherPath(req.teacher.uid));
+        await fb.set(teacherPath(req.teacher.uid), { name, consentVer: CONSENT_VER, consentAt: now(), lastLoginAt: now(), createdAt: old?.createdAt || now() });
+        res.json({ ok: true, consentVer: CONSENT_VER, name });
     }));
     // 탈퇴(감사 F5): 반은 바로 지우지 않고 주인을 비우고 정리 대기열에 넣는다. 정리 작업(lib/purge.js)이 하위 모음과 수업까지 지운다.
     // 학생 코드는 바로 지워 더는 못 들어오게 하고, 모든 좌석 ver 를 올리고 진행 수업을 비워 읽기도 바로 끊는다.
     router.delete('/teacher', auth.teacher(), wrap(async (req, res) => {
-        await rateMin(req.teacher.uid, 'teacher-withdraw', RATE.teacherWithdrawPerMin, res);
         const out = await withdrawTeacher({ fb, redis, now }, req.teacher.uid);
         res.json({ ok: true, rooms: out.rooms });
     }));
@@ -291,66 +190,33 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
     router.post('/rooms', auth.teacher(), wrap(async (req, res) => {
         const uid = req.teacher.uid, b = req.body || {};
         await rateMin(uid, 'teacher', RATE.teacherPerMin, res);
+        await requireConsent(uid);
         const name = U.str(b.name, NAME_MAX);
         U.check(name, 400, 'name_required', '반 이름을 적어 주세요.');
         const seats = Number(b.seats);
         U.check(Number.isInteger(seats) && seats >= 1 && seats <= MAX_STUDENTS, 400, 'seats_range', `학생 수는 1명부터 ${MAX_STUDENTS}명까지예요.`);
-        // 같은 교사 UID 잠금 안에서 동의 재확인, 학생 수 계산, 반·좌석·코드 생성까지 끝낸다.
-        const result = await withTeacherLock(redis, uid, async lease => {
-            await lease.assertOwned();
-            await requireConsent(uid);
+        // 같은 교사가 두 화면에서 동시에 만들어도 30명을 넘지 않게 교사 단위 잠금 안에서 세고 만든다(감사 2차 N7)
+        const lockKey = teacherLockKey(uid), mine = U.rand(12);
+        U.check(await redis.set(lockKey, mine, { nx: true, ex: 15 }), 409, 'room_busy', '반을 만드는 중이에요. 잠시 뒤에 다시 해요.');
+        let rid, t;
+        try {
             const used = (await myRooms(uid)).reduce((s, r) => s + (r.seats || 0), 0);
             U.check(used + seats <= MAX_STUDENTS, 409, 'student_limit', `학생은 선생님 한 분당 모두 ${MAX_STUDENTS}명까지예요. 지금 ${used}명이 있어요.`, { used, max: MAX_STUDENTS });
-            const rid = U.newRid(), createdAt = now();
-            try {
-                const accSeats = {};
-                for (let no = 1; no <= seats; no++) accSeats[String(no)] = { ver: 1, sid: U.newSid() };
-                await lease.assertOwned();
-                await fb.set(roomPath(rid), { name, owner: uid, seats, settings: { personalDevices: false }, createdAt });
-                await lease.assertOwned();
-                await fb.set(accessPath(rid), { liveLid: '', seats: accSeats });
-                await lease.assertOwned();
-                await fb.batch(Array.from({ length: seats }, (_, i) => ({ op: 'set', path: seatPath(rid, i + 1), data: { nick: '', lastJoinAt: 0, blockedUntil: 0 } })));
-                const codes = [];
-                for (let no = 1; no <= seats; no++) {
-                    await lease.assertOwned();
-                    codes.push({ no, code: U.showCode(await mintCode(rid, no)) });
-                }
-                return { room: { rid, name, seats, settings: { personalDevices: false }, createdAt }, codes, note: '코드는 지금 한 번만 보여요. 인쇄해 나눠 주세요.' };
-            } catch (error) {
-                // 생성이 중간 실패하면 아직 응답 전인 반만 정리한다. 정리도 실패하면 class:purge 에 남긴다.
-                try {
-                    const indexed = (await redis.hgetall(roomCodesKey(rid))) || {};
-                    for (const hash of Object.values(indexed)) await redis.del(K.code(String(hash)));
-                    const roomKeys = (await redis.hgetall(K.roomKeys(rid))) || {};
-                    const ownedKeys = Object.keys(roomKeys).filter(key => String(roomKeys[key]) === '1' && key.startsWith('class:'));
-                    for (let i = 0; i < ownedKeys.length; i += 100) await redis.del(...ownedKeys.slice(i, i + 100));
-                    await redis.del(roomCodesKey(rid));
-                    await redis.del(K.roomKeys(rid));
-                    for (let no = 1; no <= seats; no++) await fb.delete(seatPath(rid, no));
-                    await fb.delete(accessPath(rid));
-                    await fb.delete(roomPath(rid));
-                } catch (cleanupError) {
-                    try {
-                        await redis.hset(K.purge, { [rid]: now() });
-                        await fb.update(roomPath(rid), { owner: '', status: 'deleting', deletedAt: now() });
-                    } catch { /* 원래 오류를 유지하고, 정리 불가능한 경우를 서버 로그에서 관찰 */ }
-                    console.warn('[class] 반 생성 실패 후 정리 미완료:', cleanupError.code || cleanupError.message);
-                }
-                throw error;
-            }
-        });
-        res.status(201).json(result);
+            rid = U.newRid(); t = now();
+            const accSeats = {};
+            for (let no = 1; no <= seats; no++) accSeats[String(no)] = { ver: 1, sid: U.newSid() };
+            await fb.set(roomPath(rid), { name, owner: uid, seats, settings: { personalDevices: false }, createdAt: t });
+            await fb.set(accessPath(rid), { liveLid: '', seats: accSeats });
+        } finally { try { if (String(await redis.get(lockKey)) === mine) await redis.del(lockKey); } catch { /* 15초 뒤 저절로 풀림 */ } }
+        await fb.batch(Array.from({ length: seats }, (_, i) => ({ op: 'set', path: seatPath(rid, i + 1), data: { nick: '', lastJoinAt: 0, blockedUntil: 0 } })));
+        const codes = [];
+        for (let no = 1; no <= seats; no++) codes.push({ no, code: U.showCode(await mintCode(rid, no)) });
+        res.status(201).json({ room: { rid, name, seats, settings: { personalDevices: false }, createdAt: t }, codes, note: '코드는 지금 한 번만 보여요. 인쇄해 나눠 주세요.' });
     }));
 
     router.post('/rooms/:rid/teacher', auth.teacher(), auth.ownRoom(), wrap(async (req, res) => {
-        const uid = req.teacher.uid, rid = req.room.rid;
-        const token = await withActiveRoom(uid, rid, async lease => {
-            await lease.assertOwned();
-            const claims = claimsFor({ role: 'teacher', rid, now: now() });
-            return issue('teacher:' + uid + ':' + rid, claims);
-        });
-        res.json(token);
+        const claims = claimsFor({ role: 'teacher', rid: req.room.rid, now: now() });
+        res.json(await issue('teacher:' + req.teacher.uid + ':' + req.room.rid, claims));
     }));
 
     // 좌석 바꾸기: 권한 문서의 그 번호를 트랜잭션으로(liveLid 는 건드리지 않음)
@@ -371,45 +237,42 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
     };
     // 옛 코드를 먼저 지우고(그 뒤로 옛 코드 입장 불가) ver 를 올린다(감사 F3: 거꾸로면 그 틈에 옛 코드로 새 sid 출입증을 받음)
     router.post('/rooms/:rid/seats/:no/reissue', auth.teacher(), auth.ownRoom(), wrap(async (req, res) => {
-        const uid = req.teacher.uid, rid = req.room.rid, no = seatParam(req);
-        const out = await withActiveRoom(uid, rid, () => withSeatLock(rid, no, async () => {
+        const rid = req.room.rid, no = seatParam(req);
+        const out = await withSeatLock(rid, no, async () => {
             await dropCode(rid, no);
             const s = await bumpSeat(rid, no);
             const code = await mintCode(rid, no);
             return { no, code: U.showCode(code), ver: s.ver };
-        }));
+        });
         res.json(out);
     }));
     router.post('/rooms/:rid/seats/:no/reassign', auth.teacher(), auth.ownRoom(), wrap(async (req, res) => {
-        const uid = req.teacher.uid, rid = req.room.rid, no = seatParam(req);
-        const out = await withActiveRoom(uid, rid, () => withSeatLock(rid, no, async () => {
+        const rid = req.room.rid, no = seatParam(req);
+        const out = await withSeatLock(rid, no, async () => {
             await dropCode(rid, no);
             const s = await bumpSeat(rid, no, { newSid: true });
             await redis.del(K.block(rid, no));
             const code = await mintCode(rid, no);
             await fb.set(seatPath(rid, no), { nick: '', lastJoinAt: 0, blockedUntil: 0 });
             return { no, code: U.showCode(code), ver: s.ver };
-        }));
+        });
         res.json(out);
     }));
     router.post('/rooms/:rid/seats/:no/kick', auth.teacher(), auth.ownRoom(), wrap(async (req, res) => {
-        const uid = req.teacher.uid, rid = req.room.rid, no = seatParam(req);
-        const out = await withActiveRoom(uid, rid, () => withSeatLock(rid, no, async () => {
+        const rid = req.room.rid, no = seatParam(req);
+        const out = await withSeatLock(rid, no, async () => {
             const until = now() + BLOCK_MS;
-            await trackRoomKey(rid, K.block(rid, no));
             await redis.set(K.block(rid, no), JSON.stringify({ until }), { ex: Math.ceil(BLOCK_MS / 1000) });
             const s = await bumpSeat(rid, no);   // ver 이 오르면 옛 출입증과 토큰의 읽기와 쓰기가 막힌다
             await fb.update(seatPath(rid, no), { blockedUntil: until });
             return { no, blockedUntil: until, ver: s.ver };
-        }));
+        });
         res.json(out);
     }));
     router.post('/rooms/:rid/seats/:no/unblock', auth.teacher(), auth.ownRoom(), wrap(async (req, res) => {
-        const uid = req.teacher.uid, rid = req.room.rid, no = seatParam(req);
-        await withActiveRoom(uid, rid, async () => {
-            await redis.del(K.block(rid, no));
-            await fb.update(seatPath(rid, no), { blockedUntil: 0 });
-        });
+        const rid = req.room.rid, no = seatParam(req);
+        await redis.del(K.block(rid, no));
+        await fb.update(seatPath(rid, no), { blockedUntil: 0 });
         res.json({ no, blockedUntil: 0 });
     }));
 
@@ -448,7 +311,7 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
         const until = blocked ? Number(blocked.until || 0) : 0;
         U.check(!(until > now()), 403, 'blocked', '선생님이 수업에서 내보냈어요. 정해진 시각 뒤에 다시 들어올 수 있어요.', { until });
         const room = await fb.get(roomPath(rid));
-        U.check(room && room.owner && room.status !== 'deleting', 404, 'code_wrong', '코드를 다시 확인해요.');
+        U.check(room, 404, 'code_wrong', '코드를 다시 확인해요.');
         const acc = await fb.get(accessPath(rid));
         const seat = acc?.seats?.[String(no)];
         U.check(seat, 404, 'code_wrong', '코드를 다시 확인해요.');
@@ -461,7 +324,6 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
         const pass = U.rand(24);
         const exp = schoolYearEnd(now());
         const ptKey = K.pt(U.sha256(pass));
-        await trackRoomKey(rid, ptKey);
         await redis.set(ptKey, JSON.stringify({ rid, no, sid: seat.sid, ver: seat.ver, at: now() }), { ex: Math.max(60, Math.ceil((exp - now()) / 1000)) });
         // 출입증을 만든 뒤 다시 본다(감사 F3, F4): 그 사이 퇴장(막힘)이나 코드 새로 뽑기, 번호 넘기기(코드 지움, ver 바뀜)가 있었으면 무르기
         const blockedNow = U.parseJson(await redis.get(K.block(rid, no)));
@@ -474,8 +336,6 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
         // 좌석 문서(별명)는 다시 확인한 뒤, 권한 문서의 ver 와 sid 가 그대로일 때만 트랜잭션으로 쓴다(감사 3차 L4:
         // 번호 넘기기와 겹치면 새 학생 좌석에 앞 학생 별명이 남던 문제)
         const wrote = await fb.runTransaction(async tx => {
-            const roomNow = await tx.get(roomPath(rid));
-            if (!roomNow || !roomNow.owner || roomNow.status === 'deleting') return false;
             const a = await tx.get(accessPath(rid));
             const st = a?.seats?.[String(no)];
             if (!st || st.ver !== seat.ver || st.sid !== seat.sid) return false;
@@ -504,4 +364,4 @@ function createRouter({ fb, redis, auth, now = Date.now, env = process.env, phas
     return router;
 }
 
-module.exports = { AUTH_RETRY_KEY, createRouter, withdrawTeacher, withTeacherLock, CONSENT_VER, MAX_STUDENTS, BLOCK_MS, RATE, TEACHER_LOCK_TTL_SEC, schoolYearEnd, roomCodesKey, seatLockKey, teacherLockKey, tokenUid, clientIp };
+module.exports = { AUTH_RETRY_KEY, createRouter, withdrawTeacher, CONSENT_VER, MAX_STUDENTS, BLOCK_MS, RATE, schoolYearEnd, roomCodesKey, seatLockKey, teacherLockKey, tokenUid, clientIp };

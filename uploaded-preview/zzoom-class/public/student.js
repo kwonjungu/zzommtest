@@ -6,8 +6,6 @@ import { mountLesson } from './lesson.js';
 
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // 서버 lib/shared/util.js CODE_ABC 와 같게(0 O 1 I L 없음)
 const WAIT_POLL_MS = 30000;                       // 수업이 열리기를 기다릴 때 다시 묻는 간격(감사 3차 L5: 15초는 서명 낭비)
-const STUDENT_NOTICE_KEY = 'class_student_notice_version';
-const STUDENT_NOTICE_VERSION = '4';
 let waitTimer = null;
 let inLid = '';   // 지금 붙어 있는 수업(같은 수업에 두 번 붙지 않게)
 
@@ -16,37 +14,9 @@ const fmt = s => (s.length > 4 ? s.slice(0, 4) + '-' + s.slice(4) : s);
 
 export async function startStudent({ code = '', resume = false } = {}) {
   topRight();
-  const proceed = () => {
-    if (resume) return resumeFlow();
-    codeView(code);
-    if (clean(code).length === 8) submitCode(clean(code));
-  };
-  let noticeVersion = '';
-  try { noticeVersion = sessionStorage.getItem(STUDENT_NOTICE_KEY) || ''; } catch { /* 저장소를 쓸 수 없어도 안내는 계속 보여 준다 */ }
-  if (noticeVersion === STUDENT_NOTICE_VERSION) return proceed();
-  return studentDataNotice(proceed);
-}
-
-function studentDataNotice(proceed) {
-  let confirmed = false;
-  const confirm = () => {
-    if (confirmed) return;
-    confirmed = true;
-    try { sessionStorage.setItem(STUDENT_NOTICE_KEY, STUDENT_NOTICE_VERSION); } catch { /* 공용기기 안내는 계속 진행 */ }
-    proceed();
-  };
-  show(h('section', { class: 'section center' },
-    h('h1', {}, '들어가기 전에 알아봐요'),
-    h('p', {}, '코드와 별명을 보내면 반에서 쓰는 번호와 별명이 저장돼요.'),
-    h('p', {}, '선생님은 네 번호와 별명, 접속·활동 상태, 손들기, 판서를 볼 수 있어요.'),
-    h('p', {}, '1단계에서 함께 쓰는 판서는 같은 반 수업에 들어온 친구들도 볼 수 있어요.'),
-    h('p', {}, '이 앱은 네 기기의 다른 앱을 살펴보지 않고, 카메라와 마이크도 사용하지 않아요.'),
-    h('p', {}, '반 자료는 학년도가 끝날 때까지 보관해요. 수업 기록과 판서는 수업이 자동으로 끝나기로 한 시각에서 한 달쯤 지나면 정리를 시작해요. 선생님이 일찍 끝내면 기준 시각이 최대 3시간 달라질 수 있어요. 실제로 지워지기까지는 더 걸릴 수 있어요.'),
-    h('p', {}, '이 앱은 네 채팅, 그림, 과제를 AI에게 알아서 보내지 않아요.'),
-    h('p', {}, '나중에 선생님이 고르는 AI 문제 만들기 기능이 생길 수 있어요. 그때 선생님은 학생의 과제나 이름을 넣지 않아야 해요. 지금은 아직 쓸 수 없어요.'),
-    h('p', {}, '진짜 이름, 이메일, 사진은 받지 않아요.'),
-    h('p', {}, '문의할 곳과 보호자·학교 안내는 아직 정해지지 않았어요. 궁금한 점은 선생님께 물어봐요.'),
-    h('button', { class: 'btn-primary', type: 'button', onclick: confirm }, '확인했어요')), { kid: true });
+  if (resume) return resumeFlow();
+  codeView(code);
+  if (clean(code).length === 8) submitCode(clean(code));
 }
 
 function codeView(prefill = '', msg = '') {

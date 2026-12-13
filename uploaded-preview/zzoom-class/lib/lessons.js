@@ -85,106 +85,86 @@ function createRouter({ fb, redis, auth, now = Date.now }) {
         catch { U.fail(503, 'redis_down', '잠시 쓸 수 없습니다(저장소 장애).'); }
         if (n > max) U.fail(429, 'rate_limited', '요청이 너무 잦습니다. 잠시 뒤에 다시 하세요.', { retryAfter: windowSec });
     }
-    // 교사 수업 경로와 반 탈퇴·정리 예약을 같은 UID 잠금으로 직렬화한다.
-    // 잠금 획득 후 현재 수업·반·동의를 다시 읽어 과거 auth.ownRoom 결과를 쓰지 않는다.
-    async function withOwnedLesson(uid, lid, fn) {
-        const { withTeacherLock } = require('./rooms');
-        return withTeacherLock(redis, uid, async lease => {
-            await lease.assertOwned();
-            U.check(U.LID_RE.test(String(lid)), 404, 'not_found', '수업이 없습니다.');
-            const lesson = await fb.get(lessonPath(lid));
-            U.check(lesson, 404, 'not_found', '수업이 없습니다.');
-            const room = await fb.get(roomPath(lesson.rid));
-            U.check(room && room.owner === uid, 403, 'not_owner', '이 반의 선생님만 할 수 있습니다.');
-            U.check(room.status !== 'deleting', 409, 'room_unavailable', '반이 삭제되었거나 사용할 수 없습니다.');
-            await assertConsent(fb, uid);
-            return fn({ lid, lesson, room, lease });
-        }, { waitMs: 30000 });
+    // 수업의 반 주인인지(교사). 수업과 반 문서를 함께 돌려준다.
+    async function ownLesson(req) {
+        const lid = req.params.lid;
+        U.check(U.LID_RE.test(lid), 404, 'not_found', '수업이 없습니다.');
+        const lesson = await fb.get(lessonPath(lid));
+        U.check(lesson, 404, 'not_found', '수업이 없습니다.');
+        const room = await fb.get(roomPath(lesson.rid));
+        U.check(room && room.owner === req.teacher.uid, 403, 'not_owner', '이 반의 선생님만 할 수 있습니다.');
+        await assertConsent(fb, req.teacher.uid);
+        return { lid, lesson, room };
     }
 
     router.param('rid', (req, res, next, rid) => U.RID_RE.test(rid) ? next() : res.status(404).json({ error: 'not_found', message: '반이 없습니다.' }));
 
     // 수업 열기: 반당 진행 수업 하나. 앞 수업이 자동 닫기 시각을 넘겼으면 닫고 새로 연다.
-    router.post('/rooms/:rid/lessons', auth.teacher(), wrap(async (req, res) => {
-        const { withTeacherLock } = require('./rooms');
-        const uid = req.teacher.uid, rid = req.params.rid;
-        const result = await withTeacherLock(redis, uid, async lease => {
-            await lease.assertOwned();
-            const room = await fb.get(roomPath(rid));
-            U.check(room && room.owner === uid, 403, 'not_owner', '이 반의 선생님만 할 수 있습니다.');
-            U.check(room.status !== 'deleting', 409, 'room_unavailable', '반이 삭제되었거나 사용할 수 없습니다.');
-            await assertConsent(fb, uid);
-            await rate(uid, 'lesson_open', RATE.openPerMin, 60);
-            const t = now();
-            const mode = MODES.includes(req.body?.mode) ? req.body.mode : 'shared';
-            const lid = U.newLid();
-            const lesson = {
-                rid, status: 'live', page: 1, locks: { draw: false, chat: false }, attention: false, shownSid: '', mode,
-                openedAt: t, closeAt: t + AUTO_CLOSE_MS, closedAt: 0
-            };
-            await lease.assertOwned();
-            const out = await fb.runTransaction(async tx => {
-                const access = await tx.get(accessPath(rid));
-                let prev = null;
-                if (access && access.liveLid) prev = await tx.get(lessonPath(access.liveLid));
-                if (prev && prev.status !== 'ended') {
-                    if (Number(prev.closeAt) > t) return { conflict: access.liveLid };
-                    endWrites(tx, access.liveLid, prev, null, Number(prev.closeAt));   // 권한 문서는 아래에서 새 lid 로 덮는다
-                }
-                tx.set(lessonPath(lid), lesson);
-                if (access) tx.update(accessPath(rid), { liveLid: lid });
-                else tx.set(accessPath(rid), { liveLid: lid, seats: {} });
-                return { lid };
-            });
-            return { out, lid, lesson };
-        }, { waitMs: 30000 });
-        if (result.out.conflict) return res.status(409).json({ error: 'lesson_live', message: '이미 진행 중인 수업이 있습니다.', lid: result.out.conflict });
-        res.status(201).json({ lid: result.lid, lesson: result.lesson });
+    router.post('/rooms/:rid/lessons', auth.teacher(), auth.ownRoom(), wrap(async (req, res) => {
+        const rid = req.params.rid, t = now();
+        await assertConsent(fb, req.teacher.uid);
+        await rate(req.teacher.uid, 'lesson_open', RATE.openPerMin, 60);
+        const mode = MODES.includes(req.body?.mode) ? req.body.mode : 'shared';
+        const lid = U.newLid();
+        const lesson = {
+            rid, status: 'live', page: 1, locks: { draw: false, chat: false }, attention: false, shownSid: '', mode,
+            openedAt: t, closeAt: t + AUTO_CLOSE_MS, closedAt: 0
+        };
+        const out = await fb.runTransaction(async tx => {
+            const access = await tx.get(accessPath(rid));
+            let prev = null;
+            if (access && access.liveLid) prev = await tx.get(lessonPath(access.liveLid));
+            if (prev && prev.status !== 'ended') {
+                if (Number(prev.closeAt) > t) return { conflict: access.liveLid };
+                endWrites(tx, access.liveLid, prev, null, Number(prev.closeAt));   // 권한 문서는 아래에서 새 lid 로 덮는다
+            }
+            tx.set(lessonPath(lid), lesson);
+            if (access) tx.update(accessPath(rid), { liveLid: lid });
+            else tx.set(accessPath(rid), { liveLid: lid, seats: {} });
+            return { lid };
+        });
+        if (out.conflict) return res.status(409).json({ error: 'lesson_live', message: '이미 진행 중인 수업이 있습니다.', lid: out.conflict });
+        res.status(201).json({ lid, lesson });
     }));
 
     // 상태 바꾸기(교사): 지금 쪽, 잠금, 모두 주목, 판서 방식, 띄운 학생
     router.post('/lessons/:lid/state', auth.teacher(), wrap(async (req, res) => {
-        const result = await withOwnedLesson(req.teacher.uid, req.params.lid, async ({ lid, lesson, lease }) => {
-            await rate(req.teacher.uid, 'lesson_state', RATE.statePerSec, 1);
-            const b = req.body || {}, patch = {};
-            if (b.page !== undefined) { U.check(Number.isInteger(b.page) && b.page >= MIN_PAGE && b.page <= MAX_PAGE, 400, 'bad_page', `쪽은 ${MIN_PAGE}~${MAX_PAGE} 입니다.`); patch.page = b.page; }
-            if (b.locks !== undefined) {
-                U.check(b.locks && typeof b.locks === 'object', 400, 'bad_locks', '잠금 값이 올바르지 않습니다.');
-                const locks = { ...lesson.locks };
-                for (const k of ['draw', 'chat']) if (b.locks[k] !== undefined) { U.check(typeof b.locks[k] === 'boolean', 400, 'bad_locks', '잠금 값이 올바르지 않습니다.'); locks[k] = b.locks[k]; }
-                patch.locks = locks;
-            }
-            if (b.attention !== undefined) { U.check(typeof b.attention === 'boolean', 400, 'bad_attention', '주목 값이 올바르지 않습니다.'); patch.attention = b.attention; }
-            if (b.mode !== undefined) { U.check(MODES.includes(b.mode), 400, 'bad_mode', '판서 방식이 올바르지 않습니다.'); patch.mode = b.mode; }
-            if (b.shownSid !== undefined) { U.check(b.shownSid === '' || U.SID_RE.test(b.shownSid), 400, 'bad_shown', '띄울 학생이 올바르지 않습니다.'); patch.shownSid = b.shownSid; }
-            U.check(Object.keys(patch).length, 400, 'empty', '바꿀 값이 없습니다.');
-            const t = now();
-            await lease.assertOwned();
-            return fb.runTransaction(async tx => {
-                const g = await readLessonGate(p => tx.get(p), lid, lesson.rid, t);
-                if (g.expired) { endWrites(tx, lid, g.lesson, g.access, Number(g.lesson.closeAt)); return { closed: true }; }
-                if (g.lesson.status !== 'live' || !g.access || g.access.liveLid !== lid) return { closed: true };
-                tx.update(lessonPath(lid), patch);
-                return { lesson: { ...g.lesson, ...patch } };
-            });
+        const { lid, lesson } = await ownLesson(req);
+        await rate(req.teacher.uid, 'lesson_state', RATE.statePerSec, 1);
+        const b = req.body || {}, patch = {};
+        if (b.page !== undefined) { U.check(Number.isInteger(b.page) && b.page >= MIN_PAGE && b.page <= MAX_PAGE, 400, 'bad_page', `쪽은 ${MIN_PAGE}~${MAX_PAGE} 입니다.`); patch.page = b.page; }
+        if (b.locks !== undefined) {
+            U.check(b.locks && typeof b.locks === 'object', 400, 'bad_locks', '잠금 값이 올바르지 않습니다.');
+            const locks = { ...lesson.locks };
+            for (const k of ['draw', 'chat']) if (b.locks[k] !== undefined) { U.check(typeof b.locks[k] === 'boolean', 400, 'bad_locks', '잠금 값이 올바르지 않습니다.'); locks[k] = b.locks[k]; }
+            patch.locks = locks;
+        }
+        if (b.attention !== undefined) { U.check(typeof b.attention === 'boolean', 400, 'bad_attention', '주목 값이 올바르지 않습니다.'); patch.attention = b.attention; }
+        if (b.mode !== undefined) { U.check(MODES.includes(b.mode), 400, 'bad_mode', '판서 방식이 올바르지 않습니다.'); patch.mode = b.mode; }
+        if (b.shownSid !== undefined) { U.check(b.shownSid === '' || U.SID_RE.test(b.shownSid), 400, 'bad_shown', '띄울 학생이 올바르지 않습니다.'); patch.shownSid = b.shownSid; }
+        U.check(Object.keys(patch).length, 400, 'empty', '바꿀 값이 없습니다.');
+        const t = now();
+        const result = await fb.runTransaction(async tx => {
+            const g = await readLessonGate(p => tx.get(p), lid, lesson.rid, t);
+            if (g.expired) { endWrites(tx, lid, g.lesson, g.access, Number(g.lesson.closeAt)); return { closed: true }; }
+            if (g.lesson.status !== 'live' || !g.access || g.access.liveLid !== lid) return { closed: true };
+            tx.update(lessonPath(lid), patch);
+            return { lesson: { ...g.lesson, ...patch } };
         });
         U.check(!result.closed, 409, 'lesson_closed', '수업이 끝났습니다.');
-        res.json({ lid: req.params.lid, lesson: result.lesson });
+        res.json({ lid, lesson: result.lesson });
     }));
 
     // 닫기(교사): 권한 문서 liveLid 를 비워 기존 토큰의 수업 읽기도 바로 막는다. 이미 닫혔으면 그대로 성공.
     router.post('/lessons/:lid/close', auth.teacher(), wrap(async (req, res) => {
-        const lid = req.params.lid;
-        await withOwnedLesson(req.teacher.uid, lid, async ({ lesson, lease }) => {
-            const t = now();
-            await lease.assertOwned();
-            await fb.runTransaction(async tx => {
-                const l = await tx.get(lessonPath(lid));
-                const a = await tx.get(accessPath(lesson.rid));
-                if (!l) return;   // 그 사이 지워졌으면 할 일 없음(감사 F11)
-                if (l.status !== 'ended') tx.update(lessonPath(lid), { status: 'ended', closedAt: Math.min(t, Number(l.closeAt) || t) });
-                if (a && a.liveLid === lid) tx.update(accessPath(lesson.rid), { liveLid: '' });
-            });
+        const { lid, lesson } = await ownLesson(req);
+        const t = now();
+        await fb.runTransaction(async tx => {
+            const l = await tx.get(lessonPath(lid));
+            const a = await tx.get(accessPath(lesson.rid));
+            if (!l) return;   // 그 사이 지워졌으면 할 일 없음(감사 F11)
+            if (l.status !== 'ended') tx.update(lessonPath(lid), { status: 'ended', closedAt: Math.min(t, Number(l.closeAt) || t) });
+            if (a && a.liveLid === lid) tx.update(accessPath(lesson.rid), { liveLid: '' });
         });
         res.json({ lid, status: 'ended' });
     }));
@@ -192,16 +172,13 @@ function createRouter({ fb, redis, auth, now = Date.now }) {
     // 교사 수업 토큰. 교사는 끝난 수업도 돌아볼 수 있다(설계서 5-3, 규칙 clLTeacher 는 liveLid 를 보지 않음).
     // 그래서 until 을 수업 닫힘 시각으로 자르지 않는다(1시간, 50분마다 갱신). 쓰기는 서버가 따로 막는다.
     router.post('/lessons/:lid/teacher-token', auth.teacher(), wrap(async (req, res) => {
-        const result = await withOwnedLesson(req.teacher.uid, req.params.lid, async ({ lid, lesson, lease }) => {
-            await rate(req.teacher.uid, 'lesson_token', RATE.tokenPerMin, 60);
-            const t = now();
-            let status = lesson.status;
-            if (status !== 'ended' && Number(lesson.closeAt) <= t) { await lease.assertOwned(); await closeIfExpired(fb, lid, t); status = 'ended'; }
-            const claims = claimsFor({ role: 'teacher', rid: lesson.rid, lid, now: t });
-            await lease.assertOwned();
-            return { lid, status, review: status === 'ended', ...(await issueFixed('teacher:' + req.teacher.uid + ':' + lesson.rid, claims)) };
-        });
-        res.json(result);
+        const { lid, lesson } = await ownLesson(req);
+        await rate(req.teacher.uid, 'lesson_token', RATE.tokenPerMin, 60);
+        const t = now();
+        let status = lesson.status;
+        if (status !== 'ended' && Number(lesson.closeAt) <= t) { await closeIfExpired(fb, lid, t); status = 'ended'; }
+        const claims = claimsFor({ role: 'teacher', rid: lesson.rid, lid, now: t });
+        res.json({ lid, status, review: status === 'ended', ...(await issueFixed('teacher:' + req.teacher.uid + ':' + lesson.rid, claims)) });
     }));
 
     // 학생 수업 토큰: 자기 반의 진행 수업이고, 권한 문서의 그 번호 ver 와 sid 가 출입증과 같을 때만

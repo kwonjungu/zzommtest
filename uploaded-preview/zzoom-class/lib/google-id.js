@@ -3,7 +3,7 @@
 // 공식 절차: https://firebase.google.com/docs/auth/admin/verify-id-tokens ("third-party JWT library")
 // 확인: alg RS256, kid 가 인증서 목록에 있음, 서명, aud = 프로젝트 id, iss = securetoken, exp 미래, iat 와 auth_time 과거,
 //       sub 있음, firebase.sign_in_provider = google.com(맞춤 토큰으로 받은 ID 토큰으로는 교사 API 를 못 부르게)
-// 운영 검증은 Firebase Auth 사용자 상태와 validSince 를 매번 확인한다. 독립 JWT 시험에서만 testMode 로 이 조회를 생략한다.
+// 한계: 토큰 취소(revoke)는 보지 못한다(설계서 5-1 의 tokensValidAfterTime 확인은 서비스 계정 Admin API 가 필요, 보고에 적음).
 const crypto = require('node:crypto');
 
 const CERT_URL = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
@@ -11,10 +11,7 @@ const SKEW_SEC = 60;   // 시계 어긋남 허용
 
 const b64json = s => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
 
-function createGoogleVerifier({ projectId, fetchImpl = fetch, now = Date.now, certUrl = CERT_URL, lookupAuthUser, testMode = false, requireRevocation = !testMode } = {}) {
-    if (requireRevocation && typeof lookupAuthUser !== 'function') {
-        throw Object.assign(new Error('운영 토큰 검증에는 lookupAuthUser가 필요합니다.'), { code: 'auth_lookup_required' });
-    }
+function createGoogleVerifier({ projectId, fetchImpl = fetch, now = Date.now, certUrl = CERT_URL } = {}) {
     let cache = { at: 0, until: 0, keys: null };
     let lastForced = -Infinity;   // 모르는 kid 로 다시 받기는 60초에 한 번만(감사 F12: 가짜 kid 로 구글 호출을 늘리지 못하게)
     const REFETCH_GAP_MS = 60000;
@@ -34,16 +31,6 @@ function createGoogleVerifier({ projectId, fetchImpl = fetch, now = Date.now, ce
         return keys;
     }
     const bad = (code, message) => Object.assign(new Error(message), { status: 401, code });
-    const unavailable = () => Object.assign(new Error('로그인 상태를 확인할 수 없습니다. 잠시 뒤 다시 해 주세요.'), { status: 503, code: 'auth_lookup_unavailable' });
-
-    function validSinceSeconds(value) {
-        if (typeof value === 'number' && Number.isFinite(value)) return value > 1e12 ? value / 1000 : value;
-        if (typeof value !== 'string' || !value.trim()) return null;
-        const numeric = Number(value);
-        if (Number.isFinite(numeric)) return numeric > 1e12 ? numeric / 1000 : numeric;
-        const milliseconds = Date.parse(value);
-        return Number.isFinite(milliseconds) ? milliseconds / 1000 : null;
-    }
 
     async function verify(token) {
         if (!projectId) throw Object.assign(new Error('FIREBASE_PROJECT_ID 가 없습니다.'), { status: 503, code: 'no_project_id' });
@@ -69,18 +56,7 @@ function createGoogleVerifier({ projectId, fetchImpl = fetch, now = Date.now, ce
         if (!(typeof pay.auth_time === 'number' && pay.auth_time <= t + SKEW_SEC)) throw bad('id_token_auth_time', '로그인 정보의 시각이 올바르지 않습니다.');
         if (typeof pay.sub !== 'string' || !pay.sub || pay.sub.length > 128) throw bad('id_token_sub', '로그인 정보에 사용자가 없습니다.');
         if (pay.firebase?.sign_in_provider !== 'google.com') throw bad('not_google', '구글 계정으로 로그인해야 합니다.');
-        if (requireRevocation) {
-            let authUser;
-            try { authUser = await lookupAuthUser(pay.sub); }
-            catch { throw unavailable(); }
-            if (!authUser) throw bad('auth_user_missing', '로그인 계정을 찾을 수 없습니다.');
-            if (authUser.disabled === true) throw bad('auth_user_disabled', '사용할 수 없는 로그인 계정입니다.');
-            const validSince = validSinceSeconds(authUser.validSince ?? authUser.tokensValidAfterTime);
-            if (validSince === null) throw unavailable();
-            if (pay.auth_time < validSince) throw bad('id_token_revoked', '로그인이 만료됐습니다. 다시 로그인하세요.');
-        }
-        // 이름, 이메일, 사진 등 토큰의 프로필 필드는 결과나 로그에 포함하지 않는다.
-        return { uid: pay.sub, exp: pay.exp };
+        return { uid: pay.sub, name: typeof pay.name === 'string' ? pay.name : '', exp: pay.exp };
     }
     return { verify, _cache: () => cache };
 }

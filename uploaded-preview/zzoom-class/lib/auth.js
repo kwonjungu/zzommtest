@@ -6,10 +6,10 @@
 // 학생 자격은 서버 쓰기 때마다 권한 문서(class_rooms/{rid}/access/now)의 그 번호 ver 와 sid 를 다시 견준다(설계서 5-3).
 // 그래서 퇴장, 코드 새로 뽑기, 번호 넘기기가 그 순간 쓰기를 막는다. 24시간 막힘도 함께 본다.
 const U = require('./shared/util');
-const { K, incrEx } = require('./shared/redis');
+const { K } = require('./shared/redis');
 
 const accessPath = rid => `class_rooms/${rid}/access/now`;
-const CONSENT_VER = 7;   // 동의 문구 판 번호(rooms.js 가 다시 내보냄). 문구가 바뀌면 올린다
+const CONSENT_VER = 1;   // 동의 문구 판 번호(rooms.js 가 다시 내보냄). 문구가 바뀌면 올린다
 
 // 4xx 는 우리 ClassError 문구를 그대로, 5xx 는 내부 사정(구글 API 원문 등)을 숨기고 일반 문구로(감사 F11)
 function sendErr(res, e) {
@@ -23,39 +23,12 @@ function sendErr(res, e) {
 }
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(e => sendErr(res, e));
 
-function createAuth({ fb, redis, google, now = Date.now, env = process.env }) {
-    const teacherAuthLimit = 120;
-    const teacherAuthWindowSec = 60;
-    const minute = () => Math.floor(now() / (teacherAuthWindowSec * 1000));
-    const retryAfter = () => Math.max(1, Math.ceil((teacherAuthWindowSec * 1000 - (now() % (teacherAuthWindowSec * 1000))) / 1000));
-    function clientIp(req) {
-        if (env.VERCEL) {
-            const trusted = String(req.get('x-real-ip') || req.get('x-vercel-forwarded-for') || '').split(',')[0].trim();
-            if (trusted) return trusted;
-        }
-        return req.socket?.remoteAddress || 'unknown';
-    }
-    async function rateTeacherAuth(req, res) {
-        // IP 원문은 Redis 키에 넣지 않는다. 이 제한기는 교사 Google 인증에만 적용한다.
-        const ipHash = U.sha256(clientIp(req));
-        let count;
-        try {
-            count = await incrEx(redis, K.rl(ipHash, 'teacher_auth_ip', minute()), teacherAuthWindowSec + 1);
-        } catch {
-            U.fail(503, 'auth_rate_store_unavailable', '로그인 확인을 잠시 사용할 수 없습니다.');
-        }
-        if (count > teacherAuthLimit) {
-            const seconds = retryAfter();
-            res.set('Retry-After', String(seconds));
-            U.fail(429, 'rate_limited', '로그인 요청이 너무 많아요. 잠시 뒤에 다시 해요.', { retryAfter: seconds });
-        }
-    }
+function createAuth({ fb, redis, google, now = Date.now }) {
     function teacher() {
         return wrap(async (req, res, next) => {
             const h = String(req.get('Authorization') || '');
             const m = /^Bearer\s+(.+)$/i.exec(h);
             U.check(m, 401, 'login_required', '구글로 먼저 로그인하세요.');
-            await rateTeacherAuth(req, res);
             let who;
             try { who = await google.verify(m[1].trim()); }
             catch (e) {

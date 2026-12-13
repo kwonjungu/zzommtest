@@ -1,20 +1,9 @@
 // 쭘 수업 화면 시작점: 첫 화면(교사와 학생 갈림), 주소의 #code= 처리, 저장된 출입증으로 이어 들어가기.
 import { h, show, topRight } from './ui.js';
-import { loadPass, runtimeConfig } from './api.js';
+import { loadPass } from './api.js';
 
-function home(phase = 1) {
+function home() {
   topRight();
-  if (phase === 0) {
-    return show(h('section', { class: 'section stack narrow' },
-      h('p', { class: 'muted small' }, '서비스 준비 안내'),
-      h('h1', {}, '쭘 수업은 준비 중이에요'),
-      h('p', {}, '실제 반 만들기와 학생 입장은 아직 열리지 않았어요. 준비가 끝나면 이 화면에서 시작할 수 있어요.'),
-      h('button', { class: 'btn-primary', type: 'button', onclick: () => go('teacher') }, '선생님으로 시작'),
-      h('div', { class: 'card stack' },
-        h('h2', {}, '먼저 체험해 보세요'),
-        h('p', {}, '실제 계정이나 수업 자료를 사용하지 않는 별도 미리보기예요.'),
-        h('a', { class: 'btn-primary', href: '/demo.html' }, '기능 미리보기'))));
-  }
   show(h('section', { class: 'section' },
     h('h1', {}, '쭘 수업'),
     h('p', { class: 'muted' }, '선생님과 학생이 함께 그리고 이야기하는 실시간 수업'),
@@ -44,16 +33,7 @@ async function go(who, opts = {}) {
   }
 }
 
-async function boot() {
-  let phase = 0; // 설정을 읽을 수 없으면 실제 사용을 열지 않는다.
-  try {
-    const config = await runtimeConfig();
-    phase = config.phase;
-  } catch { /* 설정 확인 실패 시 안전하게 준비 화면을 유지한다 */ }
-  if (phase === 0) {
-    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-    return home(0);
-  }
+function boot() {
   const m = /[#&]code=([^&]+)/.exec(location.hash);
   if (m) {
     const code = decodeURIComponent(m[1]);
@@ -62,7 +42,7 @@ async function boot() {
   }
   if (location.hash === '#teacher') return go('teacher');
   if (loadPass()) return go('student', { resume: true });
-  home(phase);
+  home();
 }
 
 boot();

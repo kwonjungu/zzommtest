@@ -14,7 +14,7 @@
 //   실시간은 마감 전 응답에 정오를 담지 않는다(접수만). 각자 풀기는 마감 전 정오만, 정답과 해설은 회차 마감 뒤.
 const express = require('express');
 const U = require('./shared/util');
-const { K, incrEx } = require('./shared/redis');
+const { incrEx } = require('./shared/redis');
 
 const LIMIT = { items: 30, q: 300, choice: 100, choices: 6, explain: 300, evidence: 300, short: 30, title: 60 };
 const RATE = { answerPerSec: 5, teacherPerSec: 10 };
@@ -116,7 +116,7 @@ function createRouter({ fb, redis, auth, lessonGuard, now = Date.now }) {
     const teacher = [auth.teacher(), auth.ownRoom()];
     async function rate(id, bucket, max) {
         let n;
-        try { n = await incrEx(redis, K.rl(id, bucket, Math.floor(now() / 1000)), 2); }
+        try { n = await incrEx(redis, `class:rl:${bucket}:${id}:${Math.floor(now() / 1000)}`, 2); }
         catch { U.fail(503, 'redis_down', '잠시 뒤에 다시 하세요.'); }
         U.check(n <= max, 429, 'rate_limited', '너무 빨리 보냈어요. 잠깐 기다려 주세요.', { retryAfter: 1 });
     }
@@ -183,15 +183,11 @@ function createRouter({ fb, redis, auth, lessonGuard, now = Date.now }) {
         }
         // 정답 키를 회차에 고정(원본을 나중에 고쳐도 이 회차 채점은 그대로)
         const key = { items: items.map(it => ({ type: it.type, answer: it.answer, explain: it.explain, n: it.type === 'mc' ? it.choices.length : 0 })) };
-        const answerKey = keyKey(rid, qid, runId);
-        const ballotKeys = items.map((_, i) => ballotKey(rid, qid, runId, i));
-        // Redis 키를 만들기 전에 반 키 목록에 전체 이름을 기록한다. 등록 실패 시 미추적 키는 만들지 않는다.
-        await redis.hset(K.roomKeys(rid), Object.fromEntries([answerKey, ...ballotKeys].map(name => [name, 1])));
-        await redis.set(answerKey, JSON.stringify(key), { ex: KEEP_SEC });
+        await redis.set(keyKey(rid, qid, runId), JSON.stringify(key), { ex: KEEP_SEC });
         if (mode === 'self') {
             // 각자 풀기: 문항마다 원표 해시를 미리 만들고 '#end' 에 회차 마감
             for (let i = 0; i < items.length; i++) {
-                const bk = ballotKeys[i];
+                const bk = ballotKey(rid, qid, runId, i);
                 await redis.hset(bk, { '#start': String(t), '#end': String(run.closeAt) });
                 await redis.expire(bk, KEEP_SEC);
             }

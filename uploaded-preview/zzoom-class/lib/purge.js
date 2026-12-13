@@ -10,10 +10,9 @@ const { K } = require('./shared/redis');
 const DAY = 86400000;
 const LESSON_KEEP = 30 * DAY;
 const STAGE_TTL = 30 * 86400;
-const MIGRATION_SCAN_COUNT = 100;
-const stageKey = id => K.purgeStage(id);
-const roomKeysKey = rid => K.roomKeys(rid);
-const lessonKeysKey = lid => K.lessonKeys(lid);
+// 아래 두 키는 lib/shared/redis.js 의 K 로 옮겨야 한다(공통 파일이라 줄 G 가 고치지 않음, P1-G.md 참고)
+const stageKey = id => `class:purge:stage:${id}`;
+const roomKeysKey = rid => `class:roomkeys:${rid}`;   // 반이 만든 Redis 키 목록(해시: 키 → 1). 코드 색인처럼 이름으로 다시 만들 수 없는 키
 
 const LESSON_SUBS = ['people', 'strokes', 'shown', 'chat', 'polls', 'hands', 'pages', 'quiz'];
 const LESSON_STAGES = ['mine', 'subs', 'redis', 'doc'];
@@ -25,11 +24,6 @@ const ROOM_TREE = {
     quizzes: { runs: { students: {} } }
 };
 const ROOM_STAGES = ['dm', 'tree', 'redis', 'doc'];
-async function redisScan(redis, cursor, match, count = 100) {
-    const result = await redis.scan(String(cursor || '0'), { match, count });
-    if (Array.isArray(result)) return { cursor: String(result[0] ?? '0'), keys: Array.isArray(result[1]) ? result[1].map(String) : [] };
-    return { cursor: String(result?.cursor ?? '0'), keys: Array.isArray(result?.keys) ? result.keys.map(String) : [] };
-}
 
 const scopedFb = (fb, deadline) => (typeof fb.scoped === 'function' ? fb.scoped(deadline) : fb);
 const assertClass = p => { if (!/^class_(rooms|lessons)\/[a-z0-9]+(\/[A-Za-z0-9_-]+)*$/.test(p)) throw new Error('class_ 밖 경로를 지우려 함: ' + p); };
@@ -46,31 +40,29 @@ const TEACHER_IDLE = 365 * 24 * 3600000;   // 교사 1년 안 쓰면 지움(설�
 
 function createPurge({ fb: rawFb, redis, now = Date.now }) {
     // 모음 하나를 비운다(그 문서들만, 하위 모음은 따로). 다 비웠으면 true
-    async function removeCollection(fb, coll, deadline, lease = null) {
+    async function removeCollection(fb, coll, deadline) {
         assertClass(coll);
         for (;;) {
             if (now() > deadline) return false;
             const { docs } = await fb.list(coll, { pageSize: 500 });
             if (!docs.length) return true;
-            await lease?.assertOwned();
             await fb.batch(docs.map(d => ({ op: 'delete', path: `${coll}/${d.id}` })));
         }
     }
     // 나무를 따라 아래부터 지운다(부모 문서를 먼저 지우면 하위 모음을 찾을 문서 id 를 잃는다)
-    async function removeTree(fb, coll, tree, deadline, lease = null) {
+    async function removeTree(fb, coll, tree, deadline) {
         assertClass(coll);
         const subNames = Object.keys(tree);
         if (subNames.length) {
             let token;
             do {
                 if (now() > deadline) return false;
-                await lease?.assertOwned();
                 const { docs, next } = await fb.list(coll, { pageSize: 300, pageToken: token });
-                for (const d of docs) for (const s of subNames) if (!(await removeTree(fb, `${coll}/${d.id}/${s}`, tree[s], deadline, lease))) return false;
+                for (const d of docs) for (const s of subNames) if (!(await removeTree(fb, `${coll}/${d.id}/${s}`, tree[s], deadline))) return false;
                 token = next;
             } while (token);
         }
-        return removeCollection(fb, coll, deadline, lease);
+        return removeCollection(fb, coll, deadline);
     }
     async function readStage(id, stages) {
         const raw = await redis.get(stageKey(id));
@@ -79,86 +71,6 @@ function createPurge({ fb: rawFb, redis, now = Date.now }) {
         return { i: i < 0 ? 0 : i, pos: pos || '' };
     }
     const saveStage = (id, s, pos = '') => redis.set(stageKey(id), `${s}|${pos}`, { ex: STAGE_TTL });
-
-    function parseMigrationState(value) {
-        if (!value) return { cursor: '0', keys: null, nextCursor: '0', index: 0 };
-        try {
-            const state = typeof value === 'string' ? JSON.parse(value) : value;
-            if (!state || typeof state !== 'object' || !Array.isArray(state.keys)) return { cursor: String(state?.cursor || '0'), keys: null, nextCursor: '0', index: 0 };
-            return { cursor: String(state.cursor || '0'), keys: state.keys.map(String), nextCursor: String(state.nextCursor || '0'), index: Math.max(0, Number(state.index) || 0) };
-        } catch { return { cursor: '0', keys: null, nextCursor: '0', index: 0 }; }
-    }
-
-    async function migrateLegacyKey(key, roomCache, lessonCache) {
-        if (typeof key !== 'string' || !key.startsWith('class:')) return;
-        const quiz = /^class:quiz:(r[a-z0-9]{12}):.+$/.exec(key);
-        const quizgen = /^class:quizgen:(r[a-z0-9]{12}):.+$/.exec(key);
-        const poll = /^class:poll:(l[a-z0-9]{12}):.+$/.exec(key);
-        const pollCount = /^class:pollcount:(l[a-z0-9]{12})$/.exec(key);
-        const pass = /^class:pt:[A-Za-z0-9_-]+$/.test(key);
-
-        if (quiz || quizgen) {
-            const rid = (quiz || quizgen)[1];
-            if (!roomCache.has(rid)) roomCache.set(rid, await rawFb.get(`class_rooms/${rid}`));
-            if (!roomCache.get(rid)) { await redis.del(key); return; }
-            await redis.hset(roomKeysKey(rid), { [key]: '1' });
-            return;
-        }
-        if (poll || pollCount) {
-            const lid = (poll || pollCount)[1];
-            if (!lessonCache.has(lid)) lessonCache.set(lid, await rawFb.get(`class_lessons/${lid}`));
-            const lesson = lessonCache.get(lid);
-            const rid = lesson?.rid;
-            if (!lesson || !RID_RE.test(String(rid || ''))) { await redis.del(key); return; }
-            if (!roomCache.has(rid)) roomCache.set(rid, await rawFb.get(`class_rooms/${rid}`));
-            if (!roomCache.get(rid)) { await redis.del(key); return; }
-            await redis.hset(roomKeysKey(rid), { [key]: '1' });
-            await redis.hset(lessonKeysKey(lid), { [key]: '1' });
-            return;
-        }
-        if (pass) {
-            const raw = await redis.get(key);
-            let value;
-            try { value = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { value = null; }
-            const rid = value?.rid;
-            if (!RID_RE.test(String(rid || ''))) { await redis.del(key); return; }
-            if (!roomCache.has(rid)) roomCache.set(rid, await rawFb.get(`class_rooms/${rid}`));
-            if (!roomCache.get(rid)) { await redis.del(key); return; }
-            await redis.hset(roomKeysKey(rid), { [key]: '1' });
-        }
-    }
-
-    // 레거시 키는 배포 후 한 번만 class:* 커서 페이지로 색인한다. 한 run은 최대 한 페이지를 읽고,
-    // 페이지 처리 또는 다음 커서가 남으면 destructive purge 전에 반환해 중단 후에도 정확히 이어간다.
-    async function migrateLegacyRedisKeys(deadline) {
-        if (await redis.get(K.purgeRedisMigration)) return true;
-        let state = parseMigrationState(await redis.get(K.purgeRedisMigrationState));
-        if (!state.keys) {
-            if (now() > deadline) return false;
-            await redis.set(K.purgeRedisMigrationState, JSON.stringify(state));
-            const page = await redisScan(redis, state.cursor, 'class:*', MIGRATION_SCAN_COUNT);
-            state = { cursor: state.cursor, keys: page.keys, nextCursor: page.cursor, index: 0 };
-            await redis.set(K.purgeRedisMigrationState, JSON.stringify(state));
-        }
-        const roomCache = new Map(), lessonCache = new Map();
-        for (let i = state.index; i < state.keys.length; i++) {
-            if (now() > deadline) {
-                state.index = i;
-                await redis.set(K.purgeRedisMigrationState, JSON.stringify(state));
-                return false;
-            }
-            await migrateLegacyKey(state.keys[i], roomCache, lessonCache);
-            state.index = i + 1;
-            await redis.set(K.purgeRedisMigrationState, JSON.stringify(state));
-        }
-        if (state.nextCursor === '0') {
-            await redis.set(K.purgeRedisMigration, '1');
-            await redis.del(K.purgeRedisMigrationState);
-            return true;
-        }
-        await redis.set(K.purgeRedisMigrationState, JSON.stringify({ cursor: state.nextCursor, keys: null, nextCursor: '0', index: 0 }));
-        return false;
-    }
 
     // sid 모으기: 부모 문서 목록 + 권한 문서의 지금 sid + 문서에 남긴 sid 목록(sids). 번호를 넘긴 옛 sid 도 놓치지 않으려고 셋을 합친다
     async function collectSids(fb, parentColl, accessPath, extra) {
@@ -195,21 +107,9 @@ function createPurge({ fb: rawFb, redis, now = Date.now }) {
             }
             if (s === 'subs') for (const sub of LESSON_SUBS) if (!(await removeCollection(fb, `${lpath}/${sub}`, deadline))) return false;
             if (s === 'redis') {
-                // 판서 장부와 예전 실시간 퀴즈 키는 고정 이름, 나머지는 수업 인덱스에서 가져온다.
-                const indexed = await redis.hgetall(lessonKeysKey(lid));
-                const fixed = [K.strokes(lid, 'count'), K.strokes(lid, 'person'), `class:quiz:live:${lid}`, `class:pollcount:${lid}`];
-                const keys = [...new Set([
-                    ...Object.keys(indexed || {}).filter(key => String(indexed[key]) === '1' && key.startsWith('class:')),
-                    ...fixed
-                ])].filter(key => key.startsWith('class:') && key !== lessonKeysKey(lid));
-                const offset = Math.max(0, Number(pos) || 0);
-                for (let j = offset; j < keys.length; j += 100) {
-                    if (now() > deadline) return false;
-                    await redis.del(...keys.slice(j, Math.min(keys.length, j + 100)));
-                    pos = String(Math.min(keys.length, j + 100));
-                    await saveStage(lid, s, pos);
-                }
-                await redis.del(lessonKeysKey(lid));
+                // 판서 장부는 lib/strokes.js 의 ledger(lid) 와 같은 두 해시다(감사 3차 L2)
+                const keys = [K.strokes(lid, 'count'), K.strokes(lid, 'person'), `class:quiz:live:${lid}`];
+                for (let j = 0; j < keys.length; j += 100) await redis.del(...keys.slice(j, j + 100));
             }
             if (s === 'doc') {
                 // 앞 단계 사이 늦게 들어온 하위 문서를 한 번 더 훑고 수업 문서를 지운다
@@ -223,119 +123,46 @@ function createPurge({ fb: rawFb, redis, now = Date.now }) {
         return true;
     }
 
-    async function purgeRoomUnlocked(rid, deadline, R, lease = null) {
+    async function purgeRoom(rid, deadline) {
         if (!RID_RE.test(rid)) throw new Error('class_ 밖 경로를 지우려 함: 반 id ' + rid);
         const fb = scopedFb(rawFb, deadline);
         const rpath = `class_rooms/${rid}`;
+        const R = await fb.get(rpath);
         let { i, pos } = await readStage(rid, ROOM_STAGES);
         for (; i < ROOM_STAGES.length; i++, pos = '') {
-            await lease?.assertOwned();
             const s = ROOM_STAGES[i];
             await saveStage(rid, s, pos);
             if (s === 'dm') {
                 const sids = await collectSids(fb, `${rpath}/dm`, `${rpath}/access/now`, R?.sids);
                 for (const sid of sids) {
-                    await lease?.assertOwned();
                     if (pos && sid < pos) continue;
                     await saveStage(rid, s, sid);
-                    if (!(await removeCollection(fb, `${rpath}/dm/${sid}/msgs`, deadline, lease))) return false;
+                    if (!(await removeCollection(fb, `${rpath}/dm/${sid}/msgs`, deadline))) return false;
                 }
-                if (!(await removeCollection(fb, `${rpath}/dm`, deadline, lease))) return false;
+                if (!(await removeCollection(fb, `${rpath}/dm`, deadline))) return false;
             }
             if (s === 'tree') {
                 // access 는 dm 의 sid 모으기에 쓰므로 tree 단계(dm 뒤)에서 지운다
-                for (const name of Object.keys(ROOM_TREE)) {
-                    await lease?.assertOwned();
-                    if (!(await removeTree(fb, `${rpath}/${name}`, ROOM_TREE[name], deadline))) return false;
-                }
+                for (const name of Object.keys(ROOM_TREE)) if (!(await removeTree(fb, `${rpath}/${name}`, ROOM_TREE[name], deadline))) return false;
             }
             if (s === 'redis') {
                 const idx = await redis.hgetall(roomKeysKey(rid));
-                const keys = Object.keys(idx || {}).filter(k => String(idx[k]) === '1' && k.startsWith('class:'));
-                // 이전 등록 체계의 코드 및 차단 키도 함께 지운다.
+                const keys = Object.keys(idx || {}).filter(k => k.startsWith('class:'));
+                // 학생 코드 색인: rooms.js 가 class:roomcodes:<rid> 해시(번호 → 코드 HMAC)에 남긴다
                 const codes = await redis.hgetall(K.roomCodes(rid));
                 for (const h of Object.values(codes || {})) keys.push(K.code(String(h)));
+                keys.push(K.roomCodes(rid));
                 const seats = Math.max(0, Math.min(60, Number(R?.seats) || 30));
                 for (let no = 1; no <= seats; no++) keys.push(K.block(rid, no));
-                const uniqueKeys = [...new Set(keys)].filter(k => k.startsWith('class:') && k !== roomKeysKey(rid));
-                const offset = Math.max(0, Number(pos) || 0);
-                for (let j = offset; j < uniqueKeys.length; j += 100) {
-                    if (now() > deadline) return false;
-                    await lease?.assertOwned();
-                    await redis.del(...uniqueKeys.slice(j, Math.min(uniqueKeys.length, j + 100)));
-                    pos = String(Math.min(uniqueKeys.length, j + 100));
-                    await saveStage(rid, s, pos);
-                }
-                await redis.del(K.roomCodes(rid), roomKeysKey(rid));
+                keys.push(roomKeysKey(rid));
+                for (let j = 0; j < keys.length; j += 100) await redis.del(...keys.slice(j, j + 100));
             }
-            if (s === 'doc') { await lease?.assertOwned(); await fb.delete(rpath); }
+            if (s === 'doc') await fb.delete(rpath);
             if (now() > deadline && i < ROOM_STAGES.length - 1) return false;
         }
         await redis.hdel(K.purge, rid);
         await redis.del(stageKey(rid));
         return true;
-    }
-
-    async function prepareRoomForDeletion(rid, expectedOwner, deadline, lease) {
-        const fb = scopedFb(rawFb, deadline);
-        const rpath = `class_rooms/${rid}`;
-        if (now() > deadline) return false;
-        const current = await fb.get(rpath);
-        if (current?.owner && current.owner !== expectedOwner) return null;
-
-        // 수업 열기가 purge 후보 조회보다 뒤에 끝났더라도 먼저 수업 ID를 대기열에 보존한다.
-        const lessons = await fb.query('class_lessons', { where: [['rid', '==', rid]] });
-        const queued = Object.fromEntries(lessons.map(lesson => [lesson.id, now()]));
-        queued[rid] = now();
-        await redis.hset(K.purge, queued);
-        await lease?.assertOwned();
-        if (now() > deadline) return false;
-
-        let ownershipChanged = false;
-        await fb.runTransaction(async tx => {
-            const room = await tx.get(rpath);
-            if (!room) return;
-            if (room.owner && room.owner !== expectedOwner) { ownershipChanged = true; return; }
-            const access = await tx.get(`${rpath}/access/now`);
-            const needsTransition = room.owner !== '' || room.status !== 'deleting';
-            const seats = {};
-            for (const [no, seat] of Object.entries(access?.seats || {})) {
-                seats[no] = { ...seat, ver: Number(seat.ver || 0) + (needsTransition ? 1 : 0) };
-            }
-            tx.update(rpath, {
-                owner: '', status: 'deleting', deletedAt: room.deletedAt || now()
-            });
-            if (access && (needsTransition || access.liveLid)) {
-                tx.update(`${rpath}/access/now`, { liveLid: '', seats });
-            }
-        });
-        if (ownershipChanged) return null;
-        await lease?.assertOwned();
-        return await fb.get(rpath);
-    }
-
-    const ROOM_BUSY = Symbol('room_purge_busy');
-    async function purgeRoomForRun(rid, deadline) {
-        if (!RID_RE.test(rid)) throw new Error('class_ 밖 경로를 지우려 함: 반 id ' + rid);
-        const initial = await rawFb.get(`class_rooms/${rid}`);
-        const owner = initial?.owner;
-        const finish = async lease => {
-            const room = await prepareRoomForDeletion(rid, owner, deadline, lease);
-            if (room === null) return ROOM_BUSY;
-            if (room === false) return false;
-            return purgeRoomUnlocked(rid, deadline, room, lease);
-        };
-        if (!owner) return finish(null);
-        try {
-            return await require('./rooms').withTeacherLock(redis, owner, finish, { waitMs: 0 });
-        } catch (error) {
-            if (error?.code === 'teacher_busy' || error?.code === 'teacher_lock_lost') return ROOM_BUSY;
-            throw error;
-        }
-    }
-    async function purgeRoom(rid, deadline) {
-        const result = await purgeRoomForRun(rid, deadline);
-        return result === ROOM_BUSY ? false : result;
     }
 
     const enqueue = (id, at = now()) => redis.hset(K.purge, { [id]: at });
@@ -345,46 +172,33 @@ function createPurge({ fb: rawFb, redis, now = Date.now }) {
     async function run({ budgetMs = 50000 } = {}) {
         const start = now(), deadline = start + budgetMs;
         const fb = scopedFb(rawFb, deadline);
-        const out = { lessonsQueued: 0, roomsQueued: 0, teachersRemoved: 0, teachersSkipped: 0, roomsSkipped: 0, done: 0, left: 0, timedOut: false };
-        if (!(await migrateLegacyRedisKeys(deadline))) {
-            out.migrationPending = true;
-            out.left = Object.keys((await redis.hgetall(K.purge)) || {}).length;
-            return out;
-        }
-        // 마지막 로그인 뒤 1년 동안 쓰지 않은 교사는 class_ 자료를 대기열에 넣어 정리한다.
+        const out = { lessonsQueued: 0, roomsQueued: 0, teachersRemoved: 0, done: 0, left: 0, timedOut: false };
+        // 동의서 약속: 마지막 로그인 뒤 1년 동안 쓰지 않은 교사는 탈퇴와 같이 지운다(감사 3차 L3).
+        // 질의는 단일 필드 범위 하나(복합 색인 필요 없음). 반과 수업은 아래 대기열 처리가 지운다.
+        // 인증 기록 삭제는 scoped 가 아닌 원래 어댑터로 부른다(scoped 에는 deleteAuthUser 가 없을 수 있음)
         const idle = await fb.query('class_teachers', { where: [['lastLoginAt', '<', start - TEACHER_IDLE]], limit: 50 });
         for (const d of idle) {
             if (now() > deadline) break;
-            try {
-                const result = await require('./rooms').withdrawTeacher({ fb: rawFb, redis, now }, d.id, { idleBefore: start - TEACHER_IDLE, waitMs: 0 });
-                if (result.skipped) out.teachersSkipped++;
-                else out.teachersRemoved++;
-            } catch (e) {
-                if (e?.code === 'teacher_busy') { out.teachersSkipped++; continue; }
-                throw e;
-            }
+            await require('./rooms').withdrawTeacher({ fb: rawFb, redis, now }, d.id);
+            out.teachersRemoved++;
         }
-        // 과거 배포에서 남은 Auth 삭제 재시도 키만 폐기한다. 공유 Firebase Auth 계정은 조회하거나 삭제하지 않는다.
+        // 인증 기록 삭제가 실패해 남은 교사 uid 를 다시 지운다(감사 4차 M2)
         const { AUTH_RETRY_KEY } = require('./rooms');
-        out.authRetryDiscarded = 0;
-        const legacyAuthQueue = Object.keys((await redis.hgetall(AUTH_RETRY_KEY)) || {});
-        for (let i = 0; i < legacyAuthQueue.length; i += 100) {
+        out.authRetried = 0;
+        for (const uid of Object.keys((await redis.hgetall(AUTH_RETRY_KEY)) || {})) {
             if (now() > deadline) break;
-            out.authRetryDiscarded += Number(await redis.hdel(AUTH_RETRY_KEY, ...legacyAuthQueue.slice(i, i + 100))) || 0;
+            // 그 사이 다시 동의해 교사 문서가 생겼으면 살아 있는 계정이므로 인증 기록을 지우지 않고 목록에서만 뺀다(감사 5차 N1)
+            if (await rawFb.get(`class_teachers/${uid}`)) { await redis.hdel(AUTH_RETRY_KEY, uid); out.authKept = (out.authKept || 0) + 1; continue; }
+            try { await rawFb.deleteAuthUser(uid); await redis.hdel(AUTH_RETRY_KEY, uid); out.authRetried++; }
+            catch (e) { console.warn('[class] 인증 기록 다시 지우기 실패:', e.code || e.message); }
         }
         const lessons = await fb.query('class_lessons', { where: [['closeAt', '<', start - LESSON_KEEP]], limit: 200 });
         for (const d of lessons) { await enqueue(d.id, start); out.lessonsQueued++; }
         const rooms = await fb.query('class_rooms', { where: [['createdAt', '<', schoolYearStart(start)]], limit: 100 });
         for (const d of rooms) {
-            if (now() > deadline) break;
-            // runQuery 어댑터는 cursor pagination을 제공하지 않으므로 limit을 두지 않아 하위 수업을 빠짐없이 가져온다.
-            // 대기열을 한 번에 먼저 기록해 이후 예산 초과·이어하기에서도 반/수업 ID를 잃지 않는다.
-            const ls = await fb.query('class_lessons', { where: [['rid', '==', d.id]] });
-            const queue = Object.fromEntries(ls.map(l => [l.id, start]));
-            queue[d.id] = start;
-            await redis.hset(K.purge, queue);
-            out.lessonsQueued += ls.length;
-            out.roomsQueued++;
+            const ls = await fb.query('class_lessons', { where: [['rid', '==', d.id]], limit: 500 });
+            for (const l of ls) await enqueue(l.id, start);
+            await enqueue(d.id, start); out.roomsQueued++;
         }
         // 수업(l…)을 반(r…)보다 먼저 지운다: 수업 정리가 반의 권한 문서로 옛 sid 를 모으기 때문
         const q = Object.keys((await redis.hgetall(K.purge)) || {}).sort((a, b) => (a[0] === b[0] ? (a < b ? -1 : 1) : a[0] === 'l' ? -1 : 1));
@@ -392,9 +206,8 @@ function createPurge({ fb: rawFb, redis, now = Date.now }) {
             if (now() > deadline) { out.timedOut = true; break; }
             let ok = false;
             if (/^l[a-z0-9]{12}$/.test(id)) ok = await purgeLesson(id, deadline);
-            else if (/^r[a-z0-9]{12}$/.test(id)) ok = await purgeRoomForRun(id, deadline);
+            else if (/^r[a-z0-9]{12}$/.test(id)) ok = await purgeRoom(id, deadline);
             else { await redis.hdel(K.purge, id); continue; }   // 모르는 항목은 버린다(쭘 대기열은 다른 키라 섞이지 않음)
-            if (ok === ROOM_BUSY) { out.roomsSkipped++; continue; }
             if (ok) out.done++; else { out.timedOut = true; break; }
         }
         out.left = Object.keys((await redis.hgetall(K.purge)) || {}).length;

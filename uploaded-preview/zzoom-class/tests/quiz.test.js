@@ -7,7 +7,6 @@ const { createFakeFb } = require('./fakes/fake-fb');
 const { createFakeRedis } = require('./fakes/fake-redis');
 const { createFakeAuth } = require('./fakes/fake-auth');
 const { createRouter, keyKey, ballotKey } = require('../lib/quiz');
-const { K } = require('../lib/shared/redis');
 const { assertLessonWritable, AUTO_CLOSE_MS } = require('../lib/lessons');
 
 const RID = 'rabcdefghijk1', RID2 = 'rzzzzzzzzzzz2', LID = 'labcdefghijk1';
@@ -38,35 +37,13 @@ async function setup() {
         if (who && who.s) h['X-Test-Student'] = who.s;
         const r = await fetch(base + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
         const text = await r.text();
-        let parsed = null; try { parsed = text ? JSON.parse(text) : null; } catch { /* Express 기본 오류 응답은 HTML */ }
-        return { status: r.status, body: parsed, raw: text };
+        return { status: r.status, body: text ? JSON.parse(text) : null, raw: text };
     };
     return { fb, redis, clock, call, close: () => srv.close() };
 }
 const T1 = { t: 'u1' }, T2 = { t: 'u2' };
 const st = (no, sid, rid = RID, ver = 1) => ({ s: `${rid}:${no}:${sid}:${ver}` });
 const quizP = (qid) => `class_rooms/${RID}/quizzes/${qid}`;
-
-test('rate 제한은 초 단위 창을 유지하고 교사 UID를 Redis 키에 노출하지 않는다', async () => {
-    const c = await setup();
-    try {
-        const path = `/rooms/${RID}/quizzes`;
-        const window = Math.floor(c.clock.now() / 1000);
-        const rateKey = K.rl('u1', 'quizT', window);
-        for (let i = 0; i < 10; i++) assert.strictEqual((await c.call('POST', path, { items: [ITEMS[0]] }, T1)).status, 201);
-        const limited = await c.call('POST', path, { items: [ITEMS[0]] }, T1);
-        assert.strictEqual(limited.status, 429);
-        assert.strictEqual(limited.body.error, 'rate_limited');
-        assert.strictEqual(c.redis.data.get(rateKey).v, '11');
-        const rateKeys = c.redis.keysLike(/^class:rl:/);
-        assert.ok(rateKeys.includes(rateKey));
-        assert.ok(rateKeys.every(key => !key.includes('u1')));
-
-        c.clock.add(1000);
-        assert.strictEqual((await c.call('POST', path, { items: [ITEMS[0]] }, T1)).status, 201);
-        assert.strictEqual(c.redis.data.get(K.rl('u1', 'quizT', Math.floor(c.clock.now() / 1000))).v, '1');
-    } finally { c.close(); }
-});
 
 async function makeQuiz(c, items = ITEMS) {
     const r = await c.call('POST', `/rooms/${RID}/quizzes`, { title: '도형', items }, T1);
@@ -109,22 +86,7 @@ test('Q2-01, Q2-06, Q-T01: 배포 때 회차 문서에는 정답이 없고 정�
         assert.ok(!JSON.stringify(run).includes('꼭짓점은 3개'));   // 해설도 없음
         const key = JSON.parse(c.redis.data.get(keyKey(RID, qid, runId)).v);
         assert.strictEqual(key.items[0].answer, 1);
-        const registered = c.redis.data.get(K.roomKeys(RID)).v;
-        assert.strictEqual(registered.get(keyKey(RID, qid, runId)), '1');
-        for (let i = 0; i < ITEMS.length; i++) assert.strictEqual(registered.get(ballotKey(RID, qid, runId, i)), '1');
         assert.ok(c.redis.keysLike(/./).every(k => k.startsWith('class:')));
-    } finally { c.close(); }
-});
-
-test('키 색인 등록에 실패하면 회차용 정답 및 원표 키를 만들지 않는다', async () => {
-    const c = await setup();
-    try {
-        const qid = await makeQuiz(c);
-        c.redis.failNext('hset');
-        const r = await c.call('POST', `/rooms/${RID}/quizzes/${qid}/runs`, { mode: 'self', closeAt: c.clock.now() + 60000 }, T1);
-        assert.strictEqual(r.status, 500);
-        assert.ok([...c.redis.data.keys()].every(k => !k.startsWith(`class:quiz:${RID}:${qid}:`)));
-        assert.ok(![...c.fb.docs.keys()].some(k => k.startsWith(`${quizP(qid)}/runs/`)));
     } finally { c.close(); }
 });
 
@@ -240,9 +202,6 @@ test('실시간 Q-T03, Q-T04, Q-T10, D-Q03-2: 진행 중 문서에 정답 없음
     const c = await setup();
     try {
         const qid = await makeQuiz(c), runId = await liveRun(c, qid, 30);
-        const registered = c.redis.data.get(K.roomKeys(RID)).v;
-        assert.strictEqual(registered.get(keyKey(RID, qid, runId)), '1');
-        for (let i = 0; i < ITEMS.length; i++) assert.strictEqual(registered.get(ballotKey(RID, qid, runId, i)), '1');
         const n0 = await c.call('POST', `/rooms/${RID}/quizzes/${qid}/runs/${runId}/next`, {}, T1);
         assert.strictEqual(n0.body.idx, 0);
         let live = c.fb.docs.get(`class_lessons/${LID}/quiz/live`);
