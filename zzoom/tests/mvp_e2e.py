@@ -603,7 +603,7 @@ with sync_playwright() as pw:
         {"lid": lid, "pid": recent_after["lesson"]["step"]["pid"]},
     )
     assert recent_tally.get("total") == 0, (
-        "다시 쓴 질문은 이전 회차 응답을 이어받지 않아야 해요"
+        f"다시 쓴 질문은 이전 회차 응답을 이어받지 않아야 해요: {recent_tally}"
     )
     ok("최근 출제 질문을 새 회차로 다시 씀")
     # 짧은 글
