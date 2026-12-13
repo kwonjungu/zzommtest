@@ -173,8 +173,15 @@ function loadRhwp() {
 
 export async function extractPdf(buf) {
   const pdfjs = await loadPdfjs();
+  return readPdf(pdfjs, buf);
+}
+// 도구를 받아 쓴다(시험하기 쉽게). 닫기는 문서가 아니라 task 로 한다: pdf.js 6 에는 doc.destroy 가 없다(2026-12-13 운영에서 PDF 가 모두 실패)
+// 글꼴을 담지 않은 한글 PDF 는 글자표(cMap)가 있어야 글이 나온다. 문서 올리기(convert/pdf.js)와 같은 저장소 사본을 쓴다
+const CMAP = { cMapUrl: new URL('./vendor/pdfjs-dist-6.5.438/cmaps/', import.meta.url).href, cMapPacked: true };
+export async function readPdf(pdfjs, buf) {
+  const task = pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, ...CMAP });
   let doc;
-  try { doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise; }
+  try { doc = await task.promise; }
   catch { throw new ExtractError('bad_pdf', 'PDF 를 열 수 없어요(깨졌거나 암호가 걸린 파일).'); }
   const n = Math.min(doc.numPages, MAX_PAGES), pages = [];
   for (let i = 1; i <= n; i++) {
@@ -187,8 +194,9 @@ export async function extractPdf(buf) {
       pg.cleanup();
     } catch { pages.push(page(i, '', { failed: '이 쪽을 읽지 못했어요.' })); }
   }
-  await doc.destroy();
-  return { kind: 'pdf', pages, truncated: doc.numPages > MAX_PAGES };
+  const truncated = doc.numPages > MAX_PAGES;
+  try { await task.destroy(); } catch { /* 글은 이미 뽑았다. 닫기 실패로 버리지 않는다 */ }
+  return { kind: 'pdf', pages, truncated };
 }
 
 // HWP 5.x: @rhwp/core. 쪽마다 글을 꺼내는 함수 이름이 판마다 다를 수 있어 있는 것을 쓴다(Q01-laneB: getPageText).
