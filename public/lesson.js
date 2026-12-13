@@ -223,6 +223,7 @@ async function mountBoard(el, ctx) {
     if (v === 'loading') viewTimer = setTimeout(() => { if (ctx.view === 'loading') viewBox.hidden = false; }, 700); else viewBox.hidden = v === 'ok';
     if ((v === 'fail') !== (was === 'fail')) ctx.onView?.();   // 못 받거나 다시 받았을 때만 바로 알린다
   }
+  const pageCache = new Map();   // 쪽 번호 → 그림(Blob). 쪽 번호는 한 수업 안에서 바뀌지 않는다
   async function loadBackground() {
     // 빈 수업의 1쪽과 자료를 띄운 1쪽은 번호가 같다. 공개 여부까지 비교해야 자료를 올린 뒤 그림을 받는다
     const open = Array.isArray(lesson?.revealed) && lesson.revealed.includes(page);
@@ -237,7 +238,12 @@ async function mountBoard(el, ctx) {
     let blob = null;
     setView(open ? 'loading' : 'ok');
     if (open) try {
-      if (typeof api.pageBlob === 'function') blob = await api.pageBlob(lid, page);
+      // 한 번 받은 쪽 그림은 이 화면에 두고 다시 쓴다(감사 F-1: 쪽을 넘길 때마다 서버를 거치던 것). 많아야 40장
+      if (pageCache.has(page)) blob = pageCache.get(page);
+      else if (typeof api.pageBlob === 'function') {
+        blob = await api.pageBlob(lid, page);
+        if (blob) { pageCache.set(page, blob); if (pageCache.size > 40) pageCache.delete(pageCache.keys().next().value); }
+      }
       else if (typeof api.pageUrl === 'function' && typeof api.fetchBlob === 'function') blob = await api.fetchBlob(api.pageUrl(lid, page));
     } catch (e) { if (e?.status && e.status !== 404) console.warn('[lesson] 쪽 그림', e); blob = null;
       if (isRetry(e) || e.status === 429) setTimeout(() => { if (gen === bgGen && !destroyed) { bgKey = ''; loadBackground(); } }, Math.min(30000, 3000 * 2 ** bgFails++)); }   // 끊김이면 잠시 뒤 다시. 3초에서 두 배씩 최대 30초(F-7 과 같은 까닭)

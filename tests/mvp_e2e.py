@@ -107,7 +107,7 @@ with sync_playwright() as pw:
         s.locator('.poll-choice').nth(i).click(); expect(s.locator('.question-box')).to_contain_text('답을 냈어요')
     ok('질문 띄우고 두 학생이 답함')
     expect(T.locator('.run-question')).to_contain_text('2명', timeout=8000); shot(T, '교사-집계')
-    expect(T.locator('.seat-done')).to_have_count(2); T.get_by_role('button', name='활동 결과').click(); expect(T.locator('.act-table')).to_contain_text('사과'); expect(T.locator('.act-table')).to_contain_text('배')
+    expect(T.locator('.seat-done')).to_have_count(2); T.get_by_role('button', name='활동 결과').click(); expect(T.locator('.act-table')).not_to_contain_text('사과'); T.get_by_role('button', name='학생별 답 보기').click(); expect(T.locator('.act-table')).to_contain_text('사과'); expect(T.locator('.act-table')).to_contain_text('배')
     T.locator('.act-q').first.click(); T.wait_for_timeout(400); shot(T, '교사-활동결과'); T.locator('.act').get_by_role('button', name='닫기').click(); ok('누가 답했는지와 활동 결과 표')
     assert '명 답함' not in S[0].locator('.question-box').inner_text(); ok('공개 전 학생 화면에 집계 없음')
     T.get_by_role('button', name='결과 보여 주기').click(); expect(S[0].locator('.question-box')).to_contain_text('2명 답함', timeout=8000); shot(S[0], '학생1-결과'); ok('결과 공개')

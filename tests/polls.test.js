@@ -454,3 +454,29 @@ test('활동 결과: 번호별 답과 그린 횟수는 그 반 선생님만, 번
         assert.strictEqual((await t.student(`/lessons/${LID}/activity`, null, 3, 'GET')).status, 401);
     } finally { t.srv.close(); }
 });
+
+test('감사 C M1: 죽은 요청이 남긴 내는 중 표시는 30초 뒤 다시 잡아 낼 수 있고, 그 전에는 409', async () => {
+    const t = await setup();
+    try {
+        const { CLAIM_MS } = require('../lib/polls');
+        const qid = 'qstuckstuckstuc';
+        await t.fb.set(draftPath(LID, qid), { kind: 'ox', question: '맞나요?', options: ['O', 'X'], publishing: t.clock.t });
+        await assert.rejects(publishDraft(t.fb, t.redis, LID, qid, () => t.clock.t + 1000), e => e.code === 'publishing');
+        t.clock.t += CLAIM_MS;
+        const out = await publishDraft(t.fb, t.redis, LID, qid, () => t.clock.t);
+        assert.ok(out.pid); assert.strictEqual(out.existing, false);
+        assert.strictEqual((await t.fb.get(draftPath(LID, qid))).publishing, null);
+    } finally { t.srv.close(); }
+});
+
+test('감사 E L2: 활동 결과 판서 수는 지금 번호 주인의 것만(옛 주인 해시는 빼고)', async () => {
+    const t = await setup();
+    try {
+        const U = require('../lib/shared/util'), { K } = require('../lib/shared/redis');
+        await t.fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: { 3: { ver: 2, sid: 'snewowner0003' } } });
+        const h = sid => U.sha256('stroke:' + sid).slice(0, 12);
+        await t.redis.hset(K.strokes(LID, 'person'), { [`shared/p1#0|n3.${h('soldowner0003')}`]: 7, [`shared/p1#0|n3.${h('snewowner0003')}`]: 2 });
+        const a = await (await t.teacher(`/lessons/${LID}/activity`, null, 'GET')).json();
+        assert.deepStrictEqual(a.strokes, { 3: 2 });
+    } finally { t.srv.close(); }
+});

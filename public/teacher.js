@@ -20,6 +20,12 @@ const LAST_ROOM = 'class_last_room';   // 이 컴퓨터에서 마지막에 연 �
 const isConsentErr = e => e && e.code === 'consent_required';
 
 // 동의서 판이 바뀌어 서버가 consent_required 를 주면 동의 단계로 돌린다(감사 2차 N3)
+// 실시간 연결이 끊기면 위에 띠를 띄워 다시 연결하게 한다(새로 고치면 하던 수업으로 이어진다)
+api.setRealtimeLost(() => {
+  if (!openLesson || document.querySelector('.lost-bar')) return;
+  document.body.append(h('div', { class: 'lost-bar', role: 'alert' }, '실시간 연결이 끊겼어요. 학생 화면은 그대로예요.',
+    h('button', { class: 'btn-primary', type: 'button', onclick: () => location.reload() }, '다시 연결')));
+});
 api.setConsentHandler(() => {
   if (openLesson) { try { openLesson.cleanup(); } catch { /* 이미 정리됨 */ } openLesson = null; }   // 수업 구독과 좌석표 타이머 정리(감사 3차 L1)
   try { api.classSignOut(); } catch { /* 이미 나감 */ }

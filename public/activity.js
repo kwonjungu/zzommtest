@@ -2,11 +2,11 @@
 //   openActivity({ lid, seats, api, getPeople, getNicks }) → { close() }
 import { h, toast, errText } from './ui.js';
 
-const EVERY = 4000;
+const EVERY = 8000;   // 열어 둔 동안만, 화면이 보일 때만(감사 F-2)
 const OX = ['O', 'X'];
 
 export function openActivity({ lid, seats, api, getPeople = () => ({}), getNicks = () => ({}) }) {
-  let data = null, timer = 0, dead = false, picked = '', shape = '', failed = false;
+  let data = null, timer = 0, dead = false, picked = '', shape = '', failed = false, reveal = false;   // reveal: 학생별 답을 보임(TV 에 비출 때를 생각해 처음엔 가림, 감사 B L4)
   const body = h('div', { class: 'act-body' }, h('p', { class: 'muted' }, '불러오는 중이에요.'));
   const sum = h('p', { class: 'act-sum', role: 'status' });
   const dlg = h('dialog', { class: 'sheet act' },
@@ -34,7 +34,10 @@ export function openActivity({ lid, seats, api, getPeople = () => ({}), getNicks
       h('tbody', {}, nos.map(no => h('tr', {}, h('th', { scope: 'row' }, `${no}번 `, h('span', { class: 'act-nick' }, nicks[no] || '')),
         data.polls.map(p => { const a = answer(p, p.answers[no]); return h('td', { class: a ? '' : 'act-none' }, a || (p.status === 'open' ? '푸는 중' : '안 냄')); }),
         h('td', {}, data.strokes[no] ? String(data.strokes[no]) : h('span', { class: 'act-none' }, '0'))))));
-    body.replaceChildren(focus ? detail(focus) : '', h('div', { class: 'act-scroll' }, table));
+    const show = h('button', { class: reveal ? 'btn-plain' : 'btn-primary', type: 'button', onclick: () => { reveal = !reveal; shape = ''; draw(); } }, reveal ? '학생별 답 가리기' : '학생별 답 보기');
+    if (!reveal) table.querySelectorAll('tbody td').forEach(td => { td.textContent = td.classList.contains('act-none') ? '·' : '●'; });
+    body.replaceChildren(h('div', { class: 'row act-tools' }, show, reveal ? '' : h('span', { class: 'muted small' }, '● 낸 학생, · 아직 안 낸 학생. 교실 화면에 비출 때는 가린 채로 두세요.')),
+      focus ? detail(focus) : '', h('div', { class: 'act-scroll' }, table));
   }
   function detail(p) {
     const vals = Object.values(p.answers), groups = new Map();

@@ -146,16 +146,28 @@ export async function classSignOut() {
   try { const f = await fbp; await f.Au.signOut(f.cAuth); } catch { /* 무시 */ }
 }
 // 50분마다 새 토큰. onLesson(lid) 는 학생 쪽에서 진행 수업이 바뀌었는지 알리는 데 쓴다. 실패하면 onLesson(null, e).
+// 노트북을 덮었다 열면 타이머가 늦게 돌아 토큰(1시간)이 먼저 끝날 수 있다. 화면이 다시 보이거나 무선망이 돌아오면 40분 넘었을 때 바로 갱신한다(ADV-d2-tech 1)
+let lastRefresh = 0, wakeOn = null;
 function startRefresh(onLesson) {
   clearInterval(classTimer);
-  classTimer = setInterval(async () => {
+  lastRefresh = Date.now();
+  const run = async () => {
+    lastRefresh = Date.now();
     try {
       const r = await refresh();
       if (r.token) await classSignIn(r.token);
       onLesson?.(r.lid || '');
     } catch (e) { onLesson?.(null, e); }
-  }, REFRESH_MS);
+  };
+  classTimer = setInterval(run, REFRESH_MS);
+  if (wakeOn) { document.removeEventListener('visibilitychange', wakeOn); window.removeEventListener('online', wakeOn); }
+  wakeOn = () => { if (classTimer && !document.hidden && Date.now() - lastRefresh > 40 * 60000) run(); };
+  document.addEventListener('visibilitychange', wakeOn); window.addEventListener('online', wakeOn);
 }
+// 선생님 화면의 실시간 연결이 끊기면(토큰 만료, 권한) 조용히 멈추지 않게 화면이 알린다
+let lostHandler = null;
+export const setRealtimeLost = fn => { lostHandler = fn; };
+const lost = e => { if (classCtx?.kind === 'teacher') try { lostHandler?.(e); } catch { /* 무시 */ } };
 
 // ================= 교사 API =================
 // POST /teacher/session → { consentVer, consented, name, rooms:[{rid,name,seats,createdAt,settings}], maxStudents }
@@ -299,6 +311,7 @@ export async function classClaims() {
 export async function watchDoc(path, onData, onDenied) {
   const f = await firebase();
   return f.F.onSnapshot(f.F.doc(f.db, path), s => onData(s.exists() ? s.data() : null), e => {
+    lost(e);
     if (String(e?.code || '').includes('permission-denied')) onDenied?.(e); else onDenied?.(e, 'other');
   });
 }
@@ -310,6 +323,7 @@ export async function watchQuery(path, { where = [], orderBy = null, limit = 0 }
   if (orderBy) parts.push(f.F.orderBy(...orderBy));
   if (limit) parts.push(f.F.limit(limit));
   return f.F.onSnapshot(f.F.query(...parts), s => onDocs(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => {
+    lost(e);
     if (String(e?.code || '').includes('permission-denied')) onDenied?.(e); else onDenied?.(e, 'other');
   });
 }

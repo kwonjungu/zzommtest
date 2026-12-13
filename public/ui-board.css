@@ -13,9 +13,13 @@ body:has(.lesson) .topbar { display: none; }
 /* 알림은 아래 이전, 다음을 가리지 않게 자료 위쪽에 */
 body:has(.lesson) .toast { top: 70px; bottom: auto; }
 /* 학생 질문 판은 아래쪽에: 위에 자료가 보이게 */
-.question-box { top: auto; bottom: 12px; max-height: calc(100% - 84px); z-index: 12; }
+/* 학생 질문 판: 아래 손들기 막대 위에 둔다(조언 3건: 손들기를 가리던 것) */
+.question-box { top: auto; bottom: 96px; max-height: calc(100% - 170px); z-index: 12; }
+@media (max-width: 833px) { .question-box { bottom: 88px; max-height: calc(100% - 150px); } }
 .jjumi { width: min(180px, 42vw); height: auto; margin: 0 auto; display: block; }
 .tool .ic { width: 20px; height: 20px; }
 .tool { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .tool[aria-pressed="true"]:not(.tool-swatch) .ic, .tool[aria-expanded="true"] .ic { filter: none; }
 .board-tools .tool[aria-pressed="true"]:not(.tool-swatch) { background: var(--tint); color: var(--ink); outline: 2px solid var(--blue); outline-offset: -2px; }
+/* 학생 판서 도구는 56px(감사 D2) */
+.kid .board-tools .tool, .lesson-body.student ~ * .tool, .student .board-tools .tool { min-height: var(--tap-kid); min-width: var(--tap-kid); }

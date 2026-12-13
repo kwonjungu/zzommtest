@@ -116,3 +116,10 @@ body.big-view .big-exit { display: inline-flex; }
 .act-detail li { display: grid; grid-template-columns: minmax(80px, 1fr) 2fr 48px; gap: 10px; align-items: center; }
 .act-track { height: 12px; border-radius: 6px; background: var(--white); overflow: hidden; }
 .act-fill { display: block; height: 100%; background: var(--ink-80); }
+
+.lost-bar { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--white); border: 2px solid var(--ink); border-radius: var(--r-lg); font-weight: var(--w-strong); }
+.act-tools { margin-bottom: 10px; align-items: center; }
+/* 선생님 단추 44px(감사 D6) */
+.subject-add, .content-more, .act-q { min-height: var(--tap); min-width: var(--tap); }
+.act-table th .act-q { font-weight: var(--w-strong); }
+@media (max-width: 600px) { .lesson .run-bar .btn-plain, .lesson .run-bar .btn-primary { white-space: nowrap; } .run-where { min-width: 0; } }
