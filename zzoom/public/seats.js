@@ -8,9 +8,10 @@ export const VIS_BATCH_MS = 5000;    // 이탈과 복귀는 5초 묶어 마지�
 export const MIN_GAP_MS = 10000;     // 서버 분당 6번 상한을 넘지 않게 보내기 사이 최소 간격
 
 // ---- 순수 계산: 구독 결과 → 칸마다 상태 ----
-// seats: 학생 칸 수, people: {no: doc}, hands: [{no, at}], nicks: {no: 별명}, teacherPage: 교사가 보는 쪽(없으면 null)
+// seats: 학생 칸 수, people: {no: doc}, hands: [{no, at, signal?}], nicks: {no: 별명}, teacherPage: 교사가 보는 쪽(없으면 null)
 export function seatStates({ seats, people = {}, hands = [], nicks = {}, answered = null, teacherPage = null, now = Date.now() }) {
   const handOrder = [...hands].sort((a, b) => a.at - b.at).map(h => h.no);
+  const signals = new Map(hands.map(h => [Number(h.no), h.signal || 'hand']));
   const out = [];
   for (let no = 1; no <= seats; no++) {
     const p = people[no] || people[String(no)] || null;
@@ -25,7 +26,10 @@ export function seatStates({ seats, people = {}, hands = [], nicks = {}, answere
     if (conn === 'online' && p.hidden) alerts.push('다른 화면');
     if (conn === 'online' && teacherPage !== null && Number.isInteger(p.page) && p.page !== teacherPage) alerts.push('다른 쪽');
     const handIdx = handOrder.indexOf(no);
-    if (handIdx >= 0) alerts.push(`손 ${handIdx + 1}`);
+    if (handIdx >= 0) {
+      const signal = signals.get(no);
+      alerts.push(signal === 'done' ? '다 했어요' : signal === 'help' ? '도와주세요' : `손 ${handIdx + 1}`);
+    }
     out.push({ no, nick: nicks[no] || nicks[String(no)] || '', conn, alerts, answered: !!answered?.has(no), hand: handIdx >= 0 ? handIdx + 1 : 0 });
   }
   return out;

@@ -4,8 +4,8 @@
 | 번호 | 상태 | 할 일 | 파일 | 근거 |
 |---|---|---|---|---|
 | L01 | 끝 | 감사 2회차 고친 항목 확인 시험 보강(게임 덮개 끝남, 퀴즈 메뉴 숨김, 땅따먹기 별명 없음, 정답 가림) — 화면 흐름 시험에 단계 추가. 화면 흐름 30단계 통과 | tests/mvp_e2e.py, scripts/dev-fake.js | HANDOFF-D2 마지막 상태 |
-| L02 | 대기 | 수업 준비함 화면 연결 마무리(가지 ui/prep 의 wip 커밋부터) 후 feat/phase1 에 합치기 | public/runbar.js, public/teacher.js, public/ui-prep.css, public/api.js | BACKLOG-D2 U-D3-2 |
-| L03 | 대기 | W01 '다 했어요', '도와주세요' 신호를 손들기에 통합(교사만 보임, 쪽 바뀌면 해제) | lib/people.js, public/lesson.js, public/seats.js | D3 W01 |
+| L02 | 막힘 | 준비함 화면 연결은 의존하는 서버 작업과 화면 꾸밈 파일 범위를 확인한 뒤 다시 진행 | public/runbar.js, public/teacher.js, public/ui-prep.css, public/api.js | BACKLOG-D2 U-D3-2 |
+| L03 | 끝 | W01 손들기, '다 했어요', '도와주세요'를 교사 좌석표에 표시하고 쪽 변경 때 자동 해제. 브라우저와 전체 관문 통과 | lib/people.js, public/lesson.js, public/seats.js | D3 W01 |
 | L04 | 대기 | W02 일반 질문에 '잘 모르겠어요' 답(교사만 확인) | lib/polls.js, public/polls.js, public/teacher-question.js | D3 W02 |
 | L05 | 대기 | W07 질문이 뜨면 키보드 초점 이동, 판서 색 단추에 색 이름 | public/question.js, public/lesson.js | D3 W07 |
 | L06 | 대기 | W08 학생 대기 안내(처음 40초 자동 입장 안내) | public/student.js | D3 W08 |
@@ -21,3 +21,4 @@
 | L16 | 대기 | 사용 방법 쪽(public/help)을 새 화면으로 다시 찍고 글 고치기 | public/help/* | HANDOFF-D2 주의 |
 | L17 | 대기 | 화면 CSP 머리 추가(운영 배포 전 조건, 기존 외부 주소 목록 그대로 허용) | server.js, vercel.json | AUD-8dbe9b45 A L3 |
 | L18 | 대기 | 게임 세 번째 종류(이미지 생성 환경에서 그림 포함, 개인전과 팀전, 4장 그림 규칙) | lib/game-*.js, public/game-*.js, public/assets/game | 사용자 12-13 "여러 종류" |
+| L19 | 대기 | 완료와 도움 신호를 학생 도움말과 설계 문서에 반영 | public/help/student.html, docs/DESIGN.md | L03 W01 |

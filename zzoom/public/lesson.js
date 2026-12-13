@@ -334,13 +334,13 @@ async function mountSeats(el, ctx) {
   }
   function draw() {
     const { summary } = S.renderSeats(grid, { seats: Number(room.seats) || 0, people: current(), hands, nicks, answered, teacherPage: ctx.lesson ? drawPage(ctx.lesson) : null });
-    head.textContent = `접속 ${summary.online}명` + (summary.alerts ? `, 살펴볼 학생 ${summary.alerts}명` : '') + (summary.hands ? `, 손 ${summary.hands}명` : '');
+    head.textContent = `접속 ${summary.online}명` + (summary.alerts ? `, 살펴볼 학생 ${summary.alerts}명` : '') + (summary.hands ? `, 신호 ${summary.hands}명` : '');
   }
   const denied = (e, kind) => { if (kind === 'other') toast('좌석표 연결이 잠깐 끊겼어요.'); };
   offs.push(await api.watchQuery(`class_lessons/${lid}/people`, {}, docs => {
     people = {}; for (const d of docs) people[d.no || d.id] = d; draw();
   }, denied));
-  offs.push(await api.watchQuery(`class_lessons/${lid}/hands`, {}, docs => { hands = docs.map(d => ({ no: d.no, at: d.at })); draw(); }, denied));
+  offs.push(await api.watchQuery(`class_lessons/${lid}/hands`, {}, docs => { hands = docs.map(d => ({ no: d.no, at: d.at, signal: d.signal || 'hand' })); draw(); }, denied));
   offs.push(await api.watchQuery(`class_rooms/${ctx.rid}/seats`, {}, docs => {
     nicks = {}; for (const d of docs) nicks[d.id] = d.nick || ''; draw();
   }, denied));
@@ -381,18 +381,51 @@ async function mountStudentBar(el, ctx) {
     getExtra: () => (ctx.view === 'fail' ? { noImg: true } : {})
   });
   ctx.onView = () => hb.beat();
-  let up = false;
-  const hand = h('button', { class: 'btn-primary hand-btn', type: 'button' }, '손들기');
-  hand.addEventListener('click', async () => {
-    hand.disabled = true;
-    try { await api.studentCall('POST', `${path}/hand`, { up: !up }); }
-    catch (e) { toast(errText(e)); }
-    finally { hand.disabled = false; }
-  });
-  const setUp = v => { up = v; hand.textContent = up ? '손 내리기' : '손들기'; };
+  let signal = 'none', pending = '', sending = false, clearAfterSend = false, page = drawPage(ctx.lesson);
+  const choices = [
+    ['hand', '손들기', '손 내리기'],
+    ['done', '다 했어요', '완료 신호 취소'],
+    ['help', '도와주세요', '도움 신호 취소']
+  ];
+  const buttons = new Map();
+  const paint = () => {
+    for (const [kind, label, cancel] of choices) {
+      const b = buttons.get(kind), active = signal === kind;
+      b.textContent = active ? cancel : label;
+      b.disabled = sending;
+      b.setAttribute('aria-pressed', String(active));
+      b.classList.toggle('btn-primary', active || kind === 'hand' && !active);
+      b.classList.toggle('btn-plain', !active && kind !== 'hand');
+    }
+  };
+  const sendSignal = async next => {
+    if (sending) { if (next === 'none') clearAfterSend = true; return; }
+    sending = true; pending = next; paint();
+    try {
+      const r = await api.studentCall('POST', `${path}/hand`, { signal: next });
+      signal = r.signal || next;
+    } catch (e) { toast(errText(e)); }
+    finally {
+      sending = false; pending = ''; paint();
+      if (clearAfterSend) { clearAfterSend = false; if (signal !== 'none') sendSignal('none'); }
+    }
+  };
+  for (const [kind, label] of choices) {
+    const b = h('button', { class: `btn-${kind === 'hand' ? 'primary' : 'plain'} hand-btn`, type: 'button', 'aria-pressed': 'false' }, label);
+    buttons.set(kind, b);
+    b.addEventListener('click', () => sendSignal(signal === kind ? 'none' : kind));
+  }
   const offs = [];
-  if (ctx.sid) offs.push(await api.watchDoc(`class_lessons/${lid}/hands/${ctx.sid}`, d => setUp(!!d), () => {}));
-  el.replaceChildren(h('div', { class: 'row' }, hand));
+  if (ctx.sid) offs.push(await api.watchDoc(`class_lessons/${lid}/hands/${ctx.sid}`, d => { signal = d?.signal || (d ? 'hand' : 'none'); paint(); }, () => {}));
+  offs.push(ctx.onLesson(l => {
+    const nextPage = drawPage(l);
+    if (nextPage !== page) {
+      page = nextPage;
+      if (signal !== 'none' || (pending && pending !== 'none')) sendSignal('none');
+    }
+  }));
+  el.replaceChildren(h('div', { class: 'row', role: 'group', 'aria-label': '선생님에게 알리기' }, ...buttons.values()));
+  paint();
   return { destroy() { hb.stop(); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };
 }
 
