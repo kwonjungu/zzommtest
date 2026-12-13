@@ -69,7 +69,7 @@ with sync_playwright() as pw:
             expect(T.locator('.mu-page')).to_have_count(3, timeout=60000)
             measure(T, '문서 올리기')
             T.locator('.mu-footer input').check(); T.get_by_role('button', name=re.compile('수업에 올리기')).click()
-            expect(T.locator('.content-card')).to_have_count(1, timeout=30000)
+            expect(T.locator('.content-card').first).to_be_visible(timeout=30000)  # 쪽마다 카드가 생길 수 있다
     with Step('질문 띄우고 답 받기'):
         T.get_by_role('button', name='지금 질문', exact=True).click()
         measure(T, '질문 만들기')
