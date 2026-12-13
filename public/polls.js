@@ -40,11 +40,17 @@ function claim(el) {
 }
 
 // 학생: 문항 하나. poll = Firestore 문서, pid = 문서 id. 돌려준 destroy() 로 떼어 낸다
+// 보기 고르기와 내기를 나눈다(사용자 결정 U-D3-1): 보기를 누르면 고른 것만 표시되고, '이 답으로 내기'를 눌러야 낸다.
+// 낸 뒤에는 첫 답 유지(서버 규칙 그대로). 짧은 글은 '내기' 하나.
+// 연결이 끊겨 못 낸 답은 연결이 돌아오면 같은 답을 한 번 다시 보낸다. 이미 접수됐으면(already_answered) 낸 것으로 본다.
+const RETRY_MS = 5000, RETRY_OFFLINE_MS = 60000;
+const lostNet = e => !e || e.status === 0 || e.code === 'network' || Number(e.status) >= 500;
 export function mountStudentPoll(el, ctx, pid, poll) {
     const base = `/lessons/${encodeURIComponent(ctx.lid)}/polls/${encodeURIComponent(pid)}`;
     const life = claim(el);
-    // mine: 낸 답(보기 번호 또는 글). text: 적던 글(다시 그려도 사라지지 않게)
-    let state = { answered: false, sending: false, msg: '', mine: undefined, text: '' };
+    // mine: 낸 답(보기 번호 또는 글). text: 적던 글(다시 그려도 사라지지 않게). pick: 고른 보기(아직 안 냄). waiting: 끊겨서 다시 보낼 답
+    let state = { answered: false, sending: false, msg: '', mine: undefined, text: '', pick: undefined, waiting: null };
+    let retryTimer = 0;
     const opts = () => poll.options || OX;
     const draw = () => {
         if (!life.alive()) return;
@@ -57,37 +63,62 @@ export function mountStudentPoll(el, ctx, pid, poll) {
             el.innerHTML = head + resultHtml(poll, { mine: state.mine }) + (marked ? '' : mine); return;
         }
         if (state.answered) { el.innerHTML = head + mine + '<p class="poll-note" role="status">답을 냈어요. 결과를 기다려요.</p>'; return; }
-        if (poll.status !== 'open') { el.innerHTML = head + '<p class="poll-note">답 받기가 끝났어요. 결과를 기다려요.</p>'; return; }
-        const off = state.sending ? 'disabled' : '';
+        if (poll.status !== 'open' && !state.waiting) { el.innerHTML = head + '<p class="poll-note">답 받기가 끝났어요. 결과를 기다려요.</p>'; return; }
+        const busy = state.sending || !!state.waiting, off = busy ? 'disabled' : '';
+        const label = state.sending ? '내는 중…' : state.waiting ? '다시 보낼 준비 중…' : '';
         let body;
         if (poll.kind === 'short') {
             body = `<form class="poll-short"><input class="poll-input" type="text" aria-label="답" maxlength="${SHORT_MAX}" autocomplete="off" placeholder="${SHORT_MAX}자까지 적어요" value="${esc(state.text)}" ${off}>
-<button class="btn btn-primary poll-send" type="submit" ${off}>${state.sending ? '내는 중…' : '내기'}</button></form>`;
+<button class="btn btn-primary poll-send" type="submit" ${off}>${label || '내기'}</button></form>`;
         } else {
-            // 짧은 보기(O, X, 번호)는 옆으로 나란히, 긴 보기는 한 줄에 하나씩
+            // 짧은 보기(O, X, 번호)는 옆으로 나란히, 긴 보기는 한 줄에 하나씩. 고른 보기는 굵은 테두리와 aria-pressed 로(색만으로 나타내지 않음)
             const size = poll.kind === 'ox' ? ' poll-choices--ox' : opts().every(o => String(o).length <= 3) ? ' poll-choices--tiny' : '';
+            const chosen = busy ? state.mine : state.pick;
             body = `<div class="poll-choices${size}" role="group" aria-label="보기">${opts().map((o, i) =>
-                `<button class="btn poll-choice${state.sending && state.mine === i ? ' is-picked' : ''}" type="button" data-i="${i}" ${off}>${esc(o)}</button>`).join('')}</div>`;
+                `<button class="btn poll-choice${chosen === i ? ' is-picked' : ''}" type="button" data-i="${i}" aria-pressed="${chosen === i}" ${off}>${esc(o)}</button>`).join('')}</div>
+<div class="poll-short"><button class="btn btn-primary poll-send poll-submit" type="button" ${busy || state.pick == null ? 'disabled' : ''}>${label || '이 답으로 내기'}</button></div>`;
         }
-        el.innerHTML = head + body + (state.msg ? `<p class="poll-err" role="alert">${esc(state.msg)}</p>` : '');
+        const note = state.waiting ? '<p class="poll-note" role="status">연결이 끊겼어요. 연결되면 같은 답을 다시 보낼게요.</p>' : '';
+        el.innerHTML = head + body + note + (state.msg ? `<p class="poll-err" role="alert">${esc(state.msg)}</p>` : '');
     };
     // 내 답 받아 오기: 새로 고침 뒤 되살리기(수업이 닫혔으면 서버가 409 로 막는다), 다른 창에서 이미 낸 답 보이기
     const loadMine = () => ctx.call('GET', `${base}/mine`).then(m => {
         if (!m?.answered) return;
-        state.answered = true; state.mine = m.choice ?? m.text; draw();
+        state.answered = true; state.waiting = null; state.msg = ''; state.mine = m.choice ?? m.text; draw();
     }).catch(() => {});
-    const send = async body => {
-        if (state.sending || state.answered || !life.alive()) return;   // 보내는 중 두 번 누름, 이미 낸 뒤 누름
+    // 끊겨서 못 낸 답: 연결이 돌아오거나(online) 잠시 뒤 한 번만 다시 보낸다
+    const armRetry = () => {
+        clearTimeout(retryTimer);
+        const go = () => {
+            window.removeEventListener('online', go);
+            clearTimeout(retryTimer);
+            if (state.waiting && life.alive()) send(state.waiting, true);
+        };
+        window.addEventListener('online', go, life.opt);
+        retryTimer = setTimeout(go, navigator.onLine === false ? RETRY_OFFLINE_MS : RETRY_MS);
+    };
+    const send = async (body, retry = false) => {
+        if (state.answered || !life.alive() || state.sending || (state.waiting && !retry)) return;   // 보내는 중 두 번 누름, 이미 낸 뒤 누름
         state.sending = true; state.msg = ''; state.mine = body.choice ?? body.text; draw();
-        try { await ctx.call('POST', `${base}/answer`, body); state.answered = true; }
+        try { await ctx.call('POST', `${base}/answer`, body); state.answered = true; state.waiting = null; }
         catch (e) {
-            if (!state.answered) state.mine = undefined;   // 받아 준 답이 아니므로 '내 답'으로 보이지 않는다
-            if (e?.code === 'already_answered') { state.answered = true; state.mine = undefined; loadMine(); }
-            else state.msg = e?.message || '내지 못했어요. 다시 눌러 주세요.';
+            if (e?.code === 'already_answered') {   // 끊긴 사이 이미 접수됐거나 다른 창에서 냈다: 낸 것으로 보고 서버의 내 답을 보인다
+                state.answered = true; state.waiting = null; state.mine = undefined; loadMine();
+            } else if (!retry && lostNet(e)) {
+                state.waiting = body; armRetry();
+            } else {
+                state.waiting = null; state.mine = undefined;
+                state.msg = e?.message || '내지 못했어요. 다시 눌러 주세요.';
+                if (retry) loadMine();   // 다시 보내는 사이 마감됐어도 앞서 접수된 답이 있으면 그것을 보인다
+            }
         }
         state.sending = false; draw();
     };
-    el.addEventListener('click', e => { const b = e.target.closest('.poll-choice'); if (b) send({ choice: Number(b.dataset.i) }); }, life.opt);
+    el.addEventListener('click', e => {
+        const b = e.target.closest('.poll-choice');
+        if (b && !b.disabled) { state.pick = Number(b.dataset.i); state.msg = ''; draw(); el.querySelector(`.poll-choice[data-i="${state.pick}"]`)?.focus(); return; }
+        if (e.target.closest('.poll-submit') && state.pick != null) send({ choice: state.pick });
+    }, life.opt);
     el.addEventListener('input', e => { if (e.target.matches?.('.poll-input')) state.text = e.target.value; }, life.opt);
     el.addEventListener('submit', e => {
         e.preventDefault();
@@ -98,7 +129,10 @@ export function mountStudentPoll(el, ctx, pid, poll) {
     loadMine();
     draw();
     // 질문 글과 보기는 낸 뒤 바뀌지 않는다. 마감이나 공개로 상태가 달라질 때만 다시 그려 적던 글과 초점을 지킨다
-    return { update(next) { const same = next.status === poll.status && !!next.shown === !!poll.shown; poll = next; if (!same || poll.shown) draw(); }, destroy: life.off };
+    return {
+        update(next) { const same = next.status === poll.status && !!next.shown === !!poll.shown; poll = next; if (!same || poll.shown) draw(); },
+        destroy() { clearTimeout(retryTimer); life.off(); }
+    };
 }
 
 // 교사: 문항 만들기 양식과 문항 목록(구독 결과를 update 로 받는다)

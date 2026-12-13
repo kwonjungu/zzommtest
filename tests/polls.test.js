@@ -258,6 +258,8 @@ function fakeEl() {
     };
 }
 const choiceTarget = i => ({ closest: sel => sel === '.poll-choice' ? { dataset: { i: String(i) } } : null });
+// U-D3-1: 보기를 고른 뒤 '이 답으로 내기'(.poll-submit)를 눌러야 낸다
+const submitTarget = { closest: sel => sel === '.poll-submit' ? {} : null };
 
 test('화면 재진입: 같은 요소에 다시 붙여도 한 번 누르면 답 요청은 한 번, 보내는 중 두 번 눌러도 한 번', async () => {
     const { mountStudentPoll } = await import('../public/polls.js');
@@ -270,7 +272,10 @@ test('화면 재진입: 같은 요소에 다시 붙여도 한 번 누르면 답 
     mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);   // 화면 재진입
     await new Promise(r => setImmediate(r));
     el.fire('click', choiceTarget(0));
-    el.fire('click', choiceTarget(1));   // 보내는 중 또 누름
+    assert.strictEqual(posts, 0, '보기만 누르면 아직 내지 않는다');
+    el.fire('click', choiceTarget(1));   // 다른 보기로 바꿔 고름
+    el.fire('click', submitTarget);
+    el.fire('click', submitTarget);   // 보내는 중 또 누름
     assert.strictEqual(posts, 1, `답 요청 ${posts}번`);
     release({ ok: true, accepted: true });
 });
@@ -285,6 +290,7 @@ test('화면 재진입: destroy 없이 다시 붙여도 앞 붙임의 클릭 처
     mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
     await new Promise(r => setImmediate(r));
     el.fire('click', choiceTarget(0));
+    el.fire('click', submitTarget);
     assert.strictEqual(posts, 1, `답 요청 ${posts}번`);
 });
 
@@ -297,11 +303,78 @@ test('학생 화면: 공개 전에는 집계가 없고, 낸 답이 보이며, �
     const p = mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
     assert.ok(!el.innerHTML.includes('선택형'));
     el.fire('click', choiceTarget(1));
+    assert.ok(el.innerHTML.includes('aria-pressed="true"') && el.innerHTML.includes('이 답으로 내기'), '고른 보기 표시와 내기 단추');
+    assert.ok(!el.innerHTML.includes('답을 냈어요'));
+    el.fire('click', submitTarget);
     await new Promise(r => setImmediate(r));
     assert.ok(el.innerHTML.includes('답을 냈어요')); assert.ok(el.innerHTML.includes('&lt;배&gt;')); assert.ok(!el.innerHTML.includes('사과'));
     assert.ok(!el.innerHTML.includes('명'));
     p.update({ ...poll, status: 'closed', shown: true, result: { total: 2, counts: [1, 1] } });
     assert.ok(el.innerHTML.includes('2명 답함')); assert.strictEqual(el.innerHTML.split('내 답').length - 1, 1);
+});
+
+test('U-D3-1: 끊겨서 못 낸 답은 연결이 돌아오면 같은 답을 한 번 다시 보내고, already_answered 는 낸 것으로 본다', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const handlers = {};
+    const had = globalThis.window;
+    globalThis.window = { addEventListener: (t, fn) => { handlers[t] = fn; }, removeEventListener: t => { delete handlers[t]; } };
+    try {
+        const el = fakeEl();
+        const sent = [];
+        let answeredOnServer = false;
+        const ctx = { lid: LID, call: (m, path, body) => {
+            if (m === 'GET') return Promise.resolve(answeredOnServer ? { answered: true, choice: 1 } : { answered: false });
+            sent.push(body);
+            // 첫 번째: 서버는 받았지만 응답이 끊김. 두 번째(다시 보냄): 이미 접수됨
+            if (sent.length === 1) { answeredOnServer = true; return Promise.reject(Object.assign(new Error('인터넷 연결을 확인해 주세요.'), { status: 0, code: 'network' })); }
+            return Promise.reject(Object.assign(new Error('이미 답했어요.'), { status: 409, code: 'already_answered' }));
+        } };
+        const poll = { kind: 'ox', question: 'q', status: 'open', shown: false, options: ['O', 'X'] };
+        const p = mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
+        await new Promise(r => setImmediate(r));
+        el.fire('click', choiceTarget(1)); el.fire('click', submitTarget);
+        await new Promise(r => setImmediate(r));
+        assert.ok(el.innerHTML.includes('연결되면 같은 답을 다시 보낼게요'), '기다림 안내');
+        el.fire('click', submitTarget);   // 기다리는 동안 눌러도 보내지 않는다
+        assert.strictEqual(sent.length, 1);
+        assert.strictEqual(typeof handlers.online, 'function');
+        handlers.online();
+        for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+        assert.deepStrictEqual(sent, [{ choice: 1 }, { choice: 1 }], '같은 답을 한 번만 다시');
+        assert.ok(el.innerHTML.includes('답을 냈어요'), el.innerHTML);
+        assert.ok(el.innerHTML.includes('<b>X</b>'), '서버의 내 답');
+        p.destroy();
+    } finally { if (had === undefined) delete globalThis.window; else globalThis.window = had; }
+});
+
+test('U-D3-1: 다시 보내도 끊기면 오류 안내를 보이고 다시 누를 수 있다. 짧은 글은 내기 한 번으로 낸다', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const handlers = {};
+    const had = globalThis.window;
+    globalThis.window = { addEventListener: (t, fn) => { handlers[t] = fn; }, removeEventListener: t => { delete handlers[t]; } };
+    try {
+        const el = fakeEl();
+        let posts = 0;
+        const ctx = { lid: LID, call: m => m === 'GET' ? Promise.resolve({ answered: false }) : (posts++, Promise.reject(Object.assign(new Error('인터넷 연결을 확인해 주세요.'), { status: 0, code: 'network' }))) };
+        const p = mountStudentPoll(el, ctx, 'pabcdefghijklmn', { kind: 'ox', question: 'q', status: 'open', shown: false, options: ['O', 'X'] });
+        el.fire('click', choiceTarget(0)); el.fire('click', submitTarget);
+        await new Promise(r => setImmediate(r));
+        handlers.online();
+        for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+        assert.strictEqual(posts, 2, '처음 한 번과 다시 한 번');
+        assert.ok(el.innerHTML.includes('poll-err'), '오류 안내');
+        assert.ok(!el.innerHTML.includes('disabled'), '다시 누를 수 있음');
+        p.destroy();
+        // 짧은 글: 내기
+        const el2 = fakeEl();
+        const got = [];
+        el2.querySelector = () => ({ value: ' 분수 ', focus() {} });
+        mountStudentPoll(el2, { lid: LID, call: (m, path, body) => m === 'GET' ? Promise.resolve({ answered: false }) : (got.push(body), Promise.resolve({ ok: true })) }, 'pabcdefghijklmn', { kind: 'short', question: 'q', status: 'open', shown: false });
+        assert.ok(el2.innerHTML.includes('>내기<'));
+        el2.fire('submit', {});
+        await new Promise(r => setImmediate(r));
+        assert.deepStrictEqual(got, [{ text: '분수' }]);
+    } finally { if (had === undefined) delete globalThis.window; else globalThis.window = had; }
 });
 
 // ===== 초기 앱 E 줄: 준비와 출제 분리(아스트라 T03 D-T03-5), 감사 AUD-C L4, L5 =====
