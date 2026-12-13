@@ -154,3 +154,61 @@ test('결과 첫 화면에 쓰는 문제별 줄: 많이 틀린 것부터, 별명
     assert.deepStrictEqual(rows.map(r => [r.idx, r.rate, r.out]), [[1, 50, false], [0, 100, false], [2, null, false], [3, 0, true]]);
     assert.deepStrictEqual(Object.keys(rows[0]).sort(), ['hard', 'idx', 'n', 'ok', 'out', 'q', 'rate']); assert.ok(rows[0].hard && !rows[1].hard);
 });
+
+// ---- R4 아스트라 판정 ----
+test('R4-01: 글자 읽기는 선생님이 그림을 보고 고른 쪽만 보낸다(고르지 않으면 한 쪽도 안 보낸다)', async () => {
+    const { ocrTargets } = await load('quiz-make.js');
+    const pages = [1, 2, 3, 4].map(n => ({ n, ocrCandidate: n !== 4, ...(n === 3 ? { ocr: true } : {}) }));
+    assert.deepStrictEqual(ocrTargets(pages, new Set()), [], '아무것도 고르지 않으면 없음');
+    assert.deepStrictEqual(ocrTargets(pages, new Set([2])).map(p => p.n), [2]);
+    assert.deepStrictEqual(ocrTargets(pages, new Set([1, 2, 3, 4])).map(p => p.n), [1, 2], '이미 읽은 쪽과 후보가 아닌 쪽은 빼고');
+    const many = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, ocrCandidate: true }));
+    assert.strictEqual(ocrTargets(many, new Set(many.map(p => p.n))).length, 20, '한 번에 20쪽까지');
+});
+test('R4-02: 글자 읽기 그림에 확인 표시를 붙인다', async () => {
+    const { markConfirmed } = await load('quiz-make.js');
+    const b = markConfirmed(new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }));
+    assert.strictEqual(b.type, 'image/jpeg;class-confirmed=1'); assert.strictEqual(b.size, 3);
+});
+test('R4-04: 동의서는 실제로 보내는 것을 모두 밝히고, 판 번호가 서버와 같다(4판)', async () => {
+    const { CONSENT_VER, CONSENT_ROWS } = await load('consent.js');
+    assert.strictEqual(CONSENT_VER, 4); assert.strictEqual(CONSENT_VER, require('../lib/auth').CONSENT_VER);
+    const to = CONSENT_ROWS.find(([k]) => k === '맡기는 곳')[1];
+    for (const w of ['자료의 글', '고른 쪽의 그림', '쭈미와 나눈 말', '지금 문제']) assert.ok(to.includes(w), w);
+});
+test('R4-08: 쭈미가 모든 문제를 빼라고 해도 다 빼지 않는다', async () => {
+    const { toCard, applyRevise } = await load('quiz-make.js');
+    const cards = [toCard(MC), toCard(OX)];
+    assert.strictEqual(applyRevise(cards, { remove: [1, 2] }).length, 2);
+    assert.strictEqual(applyRevise(cards, { remove: [2] }).length, 1, '일부는 뺀다');
+    assert.strictEqual(applyRevise(cards, { remove: [1, 2], add: [{ kind: 'ox', question: '새', answer: 'O' }] }).length, 1, '새 문제가 남으면 뺄 수 있다');
+});
+test('R4-13: 고치기를 기다리는 동안 문제가 바뀌면 늦게 온 답을 쓰지 않는다', async () => {
+    const { toCard, draftKey } = await load('quiz-make.js');
+    const a = [toCard(MC), toCard(OX)], k = draftKey(a);
+    assert.strictEqual(draftKey(a.map(c => ({ ...c }))), k, '같은 문제면 같다');
+    assert.notStrictEqual(draftKey([a[1], a[0]]), k, '순서를 바꿈');
+    assert.notStrictEqual(draftKey([a[0]]), k, '하나를 뺌');
+    assert.notStrictEqual(draftKey([{ ...a[0], q: '바뀜' }, a[1]]), k, '글을 고침');
+});
+test('이어 열 때 학생에게 다시 알리는 회차: 열린 각자 풀기, 그리고 지금 수업의 실시간 회차만(R4-14)', async () => {
+    const { shouldAnnounce } = await load('quiz-host.js');
+    assert.ok(shouldAnnounce({ status: 'open', mode: 'self', lid: 'lold' }, 'lnow'), '각자 풀기는 수업이 달라도 이어 푼다');
+    assert.ok(shouldAnnounce({ status: 'open', mode: 'live', lid: 'lnow' }, 'lnow'));
+    assert.ok(!shouldAnnounce({ status: 'open', mode: 'live', lid: 'lold' }, 'lnow'), '앞 수업의 실시간 회차는 학생이 답할 수 없다');
+    assert.ok(!shouldAnnounce({ status: 'open', mode: 'live', lid: 'lold' }, ''));
+    assert.ok(!shouldAnnounce({ status: 'closed', mode: 'self' }, 'lnow'));
+    assert.ok(!shouldAnnounce(null, 'lnow'));
+});
+test('각자 풀기 마감 확인: 기기 시계로 이미 지났어도 서버에 묻고, 마감 전이라 하면 서버가 준 남은 시간 뒤 다시 묻는다(R4-15)', async () => {
+    const { closeWait, syncAgain } = await load('quiz-play.js');
+    assert.strictEqual(closeWait(10000, 4000), 6800, '남은 시간 뒤(0.8초 여유)');
+    assert.strictEqual(closeWait(10000, 10000), 0, '지금 지났다: 바로 서버에 묻는다');
+    assert.strictEqual(closeWait(10000, 99999), 0, '시계가 빠른 기기도 서버에 묻는다');
+    assert.strictEqual(closeWait(5e9, 0), -1, '너무 먼 마감은 예약하지 않는다');
+    assert.strictEqual(syncAgain({ code: 'run_open', extra: { left: 300000 } }), 300800, '서버 시각으로 다시 예약');
+    assert.strictEqual(syncAgain({ code: 'run_open', extra: {} }), 4000);
+    assert.strictEqual(syncAgain({ code: 'network' }), 4000);
+    assert.strictEqual(syncAgain(null), 4000);
+    assert.ok(syncAgain({ code: 'run_open', extra: { left: 9e12 } }) <= 2e9);
+});

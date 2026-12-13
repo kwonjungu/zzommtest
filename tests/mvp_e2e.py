@@ -22,13 +22,15 @@ for f, c in ((pdf2, (1, 1, 0.7)), (pdf3, (0.9, 0.6, 0.9))):
 errs, step = [], 0
 
 
-def who_ok(pg):
-    """공용 기기에서 다시 들어갈 때 'N번 별명, 맞나요?'가 뜨면 누른다(R4-4)"""
-    b = pg.get_by_role("button", name="네, 들어갈게요")
-    try:
-        b.wait_for(timeout=4000); b.click()
-    except Exception:
-        pass
+def wait_true(pg, js, arg=None, timeout=10000):
+    """async 함수를 되풀이해 불러 참이 될 때까지 기다린다. wait_for_function 은 Promise 를 참으로 보고 바로 지나간다(R4-1 실물 대조)"""
+    end = time.time() + timeout / 1000
+    while True:
+        if pg.evaluate(js, arg) if arg is not None else pg.evaluate(js):
+            return
+        if time.time() > end:
+            raise AssertionError('기다린 조건이 참이 되지 않음: ' + js[:80])
+        pg.wait_for_timeout(250)
 
 
 def shot(pg, name):
@@ -133,7 +135,7 @@ def audit_followups(browser):
         t.get_by_role("button", name="시작", exact=True).click()
         s.locator(".gp-ask button").first.click()
         s.locator('.gl-pick [data-pick="grow"]').click()
-        t.wait_for_function(
+        wait_true(t, 
             """async lid => {
           const j = await (await fetch('/dev/read?doc=' + encodeURIComponent(`class_lessons/${lid}/quiz/board`))).json();
           return (j.data?.recent || []).length > 0;
@@ -161,7 +163,6 @@ def audit_followups(browser):
         ok("게임이 끝나면 학생 덮개가 닫히고 끝 화면 표시")
         t.locator(".gh-endbtn").get_by_role("button", name="수업으로").click()
         s.reload()
-        who_ok(s)
         expect(s.locator(".board-canvas")).to_be_visible(timeout=10000)
 
         t.locator(".add-content").click()
@@ -583,7 +584,7 @@ with sync_playwright() as pw:
         T.screenshot(path=os.path.join(OUT, f"L10-최근질문-{width}x{height}.png"), full_page=True)
     T.set_viewport_size({"width": 1366, "height": 768})
     recent_button.click()
-    T.wait_for_function(
+    wait_true(T, 
         """async a => {
           const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${a.lid}`))).json()).data;
           const drafts=(await(await fetch('/dev/read?coll=class_lessons/'+a.lid+'/drafts')).json()).docs;
@@ -593,8 +594,8 @@ with sync_playwright() as pw:
           return poll?.status==='open'&&poll.qid===fresh.id&&poll.question===a.source.question;
         }""",
         arg={"lid": lid, **recent_before},
-        timeout=10000,
-    )
+        timeout=10000)
+
     recent_after = T.evaluate(
         """async lid => { const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}`))).json()).data; const draft=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}/drafts/${lesson.step.qid}`))).json()).data; const old=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}/polls/${lesson.asked[lesson.step.qid]}`))).json()).data; return {lesson,draft,poll:old}; }""",
         lid,
@@ -692,7 +693,7 @@ with sync_playwright() as pw:
     expect(T.locator("#toast")).to_contain_text(
         "같은 질문을 다시 냈어요.", timeout=5000
     )
-    T.wait_for_function(
+    wait_true(T, 
         """async first => {
           const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${first.lid}`))).json()).data;
           const step=lesson?.step, asked=lesson?.asked||{};
@@ -702,8 +703,8 @@ with sync_playwright() as pw:
           return old?.status==='closed' && fresh?.status==='open' && old.question===fresh.question && fresh.qid===step.qid;
         }""",
         arg=first,
-        timeout=10000,
-    )
+        timeout=10000)
+
     repeated = T.evaluate(
         "async lid => (await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}`))).json()).data",
         first["lid"],
@@ -741,11 +742,22 @@ with sync_playwright() as pw:
     shot(S[1], "학생2-3쪽")
     ok("쪽으로 넘어가면 질문 판이 닫힘")
     S[0].reload()
-    who_ok(S[0])
     expect(S[0].locator(".board-canvas")).to_be_visible(timeout=8000)
     S[0].wait_for_timeout(1000)
     shot(S[0], "학생1-새로고침")
     ok("학생 새로 고침 뒤 이어 들어옴")
+    # R4-16: 수업 중 뒤로 가기는 첫 화면으로 가면서 수업 구독과 타이머를 걷는다(남으면 계속 읽기가 나간다)
+    # 첫 화면에서 '선생님'을 눌러 들어온 것과 같은 기록을 만든다(첫 화면 → #teacher)
+    T.evaluate("() => { const u = location.pathname + location.search; history.replaceState(null, '', u); history.pushState(null, '', u + '#teacher'); }")
+    T.go_back()
+    expect(T.get_by_role("heading", name="학생인가요, 선생님인가요?")).to_be_visible(timeout=8000)
+    T.wait_for_timeout(1000)
+    reads = []
+    T.on("request", lambda r: reads.append(r.url) if "/dev/read" in r.url or "/api/" in r.url else None)
+    T.wait_for_timeout(2000)
+    assert not reads, f"뒤로 간 뒤에도 수업 읽기가 남음: {reads[:3]}"
+    ok("수업 중 뒤로 가기는 수업 구독을 걷고 첫 화면으로")
+    T.goto(BASE + f"/?dev=e{os.getpid()}#teacher")
     T.reload()
     T.get_by_role("button", name="수업으로 가기").click()
     expect(T.locator(".run-where")).to_contain_text("3 / 3쪽", timeout=8000)

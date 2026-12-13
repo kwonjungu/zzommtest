@@ -48,6 +48,9 @@ export function closeChoices(now = Date.now()) {
   return [['40분 뒤', now + 40 * 60000], ['오늘 밤 9시', at(0, 21)], ['내일 아침 9시', at(1, 9)], ['일주일 뒤', now + 7 * 86400000]].filter(([, t]) => t > now + 20 * 60000);
 }
 
+// 이어 연 회차를 학생 화면에 다시 알릴지: 열린 각자 풀기, 또는 지금 수업(lid)에서 낸 실시간 회차만
+export const shouldAnnounce = (run, lid) => !!run && run.status === 'open' && (run.mode === 'self' || (run.mode === 'live' && !!lid && run.lid === lid));
+
 export function mountQuizHost(el, { lid, rid, qid, runId = '', api, onEnd, onRun }) {
   const root = h('section', { class: 'zq zq-host', 'aria-label': '퀴즈 진행' });
   el.replaceChildren(root);
@@ -270,7 +273,8 @@ export function mountQuizHost(el, { lid, rid, qid, runId = '', api, onEnd, onRun
     if (!run) { runId = ''; return lobby(); }
     mode = run.mode; listen();
     // 아직 열린 회차를 다음 수업에서 이어 열면 학생 화면에도 다시 알린다(R4-3: 마감이 내일인 각자 풀기를 이어 풀 길이 없었다)
-    if (run.status === 'open') onRun?.({ qid, runId, mode });
+    // 앞 수업의 실시간 회차는 이 수업에서 답할 수 없다(서버가 수업을 확인함). 각자 풀기와 이 수업의 실시간 회차만 알린다(R4-14)
+    if (shouldAnnounce(run, lid)) onRun?.({ qid, runId, mode });
     if (mode === 'self') return selfView();
     if (run.status !== 'open') return summary();
     if (run.idx < 0) return setupLive();

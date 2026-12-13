@@ -665,3 +665,16 @@ test('감사 E L2: 활동 결과 판서 수는 지금 번호 주인의 것만(�
         assert.deepStrictEqual(a.strokes, { 3: 2 });
     } finally { t.srv.close(); }
 });
+
+test('정리한 보기가 겹치면 400: 앞뒤 빈칸과 보이지 않는 글자만 다른 보기도 같은 보기다(R4-20)', async () => {
+    const { cleanQuestion } = require('../lib/polls');
+    for (const options of [['사과', '사과'], ['사과', ' 사과 '], ['사과', '사\u200B과'], ['가나', '가나'.normalize('NFD')]]) {
+        assert.throws(() => cleanQuestion({ kind: 'choice', question: 'q', options }), e => e.status === 400 && e.code === 'dup_options', JSON.stringify(options));
+    }
+    assert.deepStrictEqual(cleanQuestion({ kind: 'choice', question: 'q', options: ['사과', '배'] }).options, ['사과', '배']);
+    const t = await setup();
+    try {
+        const r = await t.teacher(`/lessons/${LID}/polls`, { kind: 'choice', question: 'x', options: ['1', '2', ' 1'] });
+        assert.strictEqual(r.status, 400); assert.strictEqual((await r.json()).error, 'dup_options');
+    } finally { t.srv.close(); }
+});

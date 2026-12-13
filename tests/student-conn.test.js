@@ -58,3 +58,41 @@ test('멈추면 시계와 처리기를 남기지 않는다', async () => {
     c.stop(); assert.strictEqual(r.timers.size, 0);
     r.win.dispatchEvent(new Event('offline')); c.fail(); assert.strictEqual(r.timers.size, 0);
 });
+
+// 선생님 수업 끝내기(R4-17): 닫기 단추의 응답보다 구독의 '끝남'이 먼저 와도 정리와 요약 화면은 한 번만
+const loadLesson = () => import(pathToFileURL(path.join(__dirname, '..', 'public', 'lesson.js')).href);
+test('같은 창에서 닫을 때 구독이 먼저 와도 끝내기는 한 번, 다른 창 알림은 없다', async () => {
+    const { teacherEnd } = await loadLesson();
+    const log = [], e = teacherEnd({ cleanup: () => log.push('clean'), toast: m => log.push(m), onExit: () => log.push('exit') });
+    e.begin(); e.seen(); e.closed();
+    assert.deepStrictEqual(log, ['clean', '수업을 닫았어요.', 'exit']);
+});
+test('다른 창에서 닫으면 그렇게 알리고, 닫기가 실패하면 다시 다른 창 알림으로 돌아간다', async () => {
+    const { teacherEnd } = await loadLesson();
+    const log = [], e = teacherEnd({ cleanup: () => log.push('clean'), toast: m => log.push(m), onExit: () => log.push('exit') });
+    e.begin(); e.fail(); e.seen(); e.seen(); e.closed();
+    assert.deepStrictEqual(log, ['clean', '다른 창에서 수업을 닫았어요.', 'exit']);
+});
+
+// 공용 기기(R4-05): 수업이 끝나면 출입증을 지우고 다음 수업은 개인 코드로. 개인 기기 반만 그대로 기다린다
+test('수업이 끝난 뒤: 공용 기기는 출입증을 지우고 코드 화면, 개인 기기는 다음 수업 기다리기', async () => {
+    const { afterEnded } = await load();
+    assert.strictEqual(afterEnded({ pass: 'x', personal: false }), 'code');
+    assert.strictEqual(afterEnded({ pass: 'x' }), 'code');
+    assert.strictEqual(afterEnded(null), 'code');
+    assert.strictEqual(afterEnded({ pass: 'x', personal: true }), 'wait');
+});
+test('다시 들어갈 때 앞 학생의 번호와 별명을 묻는 화면이 없다(같은 탭 새로 고침은 그대로 이어 들어간다)', () => {
+    const src = require('node:fs').readFileSync(path.join(__dirname, '..', 'public', 'student.js'), 'utf8');
+    assert.ok(!/whoView|맞나요/.test(src));
+    assert.match(src, /if \(resume\) return resumeFlow\(\);/);
+});
+
+test('R4-1: 심장 박동이 401 이면 한 번 알리고 멈춘다(내보낸 학생이 판서판에 남지 않게)', async () => {
+    const { startHeartbeat } = await import('../public/seats.js');
+    let denied = 0, sent = 0;
+    const hb = startHeartbeat({ send: async () => { sent++; throw Object.assign(new Error('x'), { status: 401 }); }, onDenied: () => denied++, setI: () => 0, clearI: () => {}, setT: () => 0, clearT: () => {}, doc: null, win: null, nav: null, now: () => 1e9 });
+    await new Promise(r => setTimeout(r, 10));
+    await hb.beat();
+    assert.strictEqual(denied, 1); assert.strictEqual(sent, 1);
+});

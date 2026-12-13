@@ -281,3 +281,14 @@ test('R4-3: 빈 땅이 다 찬 뒤 땅이 없는 학생도 넓히기로 한 칸�
     assert.deepStrictEqual(m.map(x => x[0]).join(''), 'acab~');
     assert.deepStrictEqual(land.grow([['a', 1], ['b', 1]], 'c', 1, { W: 2, H: 1, cap: 3, rand: () => 0 }), [], '모두 한 칸뿐이면 뺏지 않는다');
 });
+on('판 그리기 쓰기가 실패해도 오류 기록에 학생 식별자와 별명이 남지 않는다(R4-06)', {}, async c => {
+    await c.open();
+    const hset = c.redis.hset.bind(c.redis), old = console.error, out = [];
+    c.redis.hset = async (k, v) => { if (v && v['#low']) throw new Error(`ERR oom, command was: ["hset","${k}","#low",${JSON.stringify(v['#low'])}]`); return hset(k, v); };
+    console.error = (...a) => out.push(a.map(String).join(' '));
+    try { for (let i = 0; i < 3; i++) assert.strictEqual((await c.answer(1 + (i % 4))).status, 200); }
+    finally { console.error = old; c.redis.hset = hset; }
+    const s = out.join('\n');
+    assert.ok(/game flush/.test(s), '판 그리기 실패가 기록됐어야 한다: ' + s);
+    assert.ok(!/별명\d|s0000000000\d|command was/.test(s), s);
+});

@@ -75,7 +75,7 @@ export function renderSeats(container, input) {
 // ---- 학생 화면: 접속 신호 ----
 // send(body) → Promise (헤더 붙여 POST), beaconUrl: heartbeat 주소, pass: 출입증(sendBeacon 은 헤더가 없어 본문에 싣는다)
 // getPage() → 지금 쪽 번호
-export function startHeartbeat({ send, beaconUrl, pass, getPage = () => null, getExtra = () => ({}), doc = globalThis.document, win = globalThis.window,
+export function startHeartbeat({ send, beaconUrl, pass, onDenied = () => {}, getPage = () => null, getExtra = () => ({}), doc = globalThis.document, win = globalThis.window,
   nav = globalThis.navigator, setT = setTimeout, clearT = clearTimeout, setI = setInterval, clearI = clearInterval, now = Date.now }) {
   let last = -Infinity, inFlight = false, visTimer = 0, stopped = false;
   const hidden = () => doc?.visibilityState === 'hidden';
@@ -86,7 +86,8 @@ export function startHeartbeat({ send, beaconUrl, pass, getPage = () => null, ge
       return;
     }
     inFlight = true; last = now();
-    try { await send({ page: getPage(), hidden: hidden(), ...getExtra() }); } catch { /* 다음 주기에 다시 */ } finally { inFlight = false; }
+    // 내보내졌거나 번호가 넘어갔으면(401, 403) 알린다: 이미 열린 구독은 규칙을 다시 보지 않아 화면이 그대로 남는다(R4-1 실물 대조)
+    try { await send({ page: getPage(), hidden: hidden(), ...getExtra() }); } catch (e) { if (e?.status === 401 || e?.status === 403) { stopped = true; onDenied(e); } } finally { inFlight = false; }
   };
   const onVis = () => {                            // 이탈과 복귀를 5초 묶어 마지막 상태만
     if (visTimer) clearT(visTimer);

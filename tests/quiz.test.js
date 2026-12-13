@@ -820,3 +820,15 @@ test('R4-3: 짧은 답은 조합이 풀린 한글(NFD)도 맞게 본다', () => 
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'quiz.js'), 'utf8');
     assert.match(src, /normalize\('NFC'\)/);
 });
+
+test('마감 전 sync 는 409 와 서버 기준 남은 시간(left)을 준다: 시계가 빠른 학생이 다시 예약하게(R4-15)', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await selfRun(c, qid, 600000);
+        c.clock.add(100000);
+        const r = await c.call('POST', `/rooms/${RID}/quizzes/${qid}/runs/${runId}/sync`, {}, st(3, S3));
+        assert.strictEqual(r.status, 409); assert.strictEqual(r.body.error, 'run_open'); assert.strictEqual(r.body.left, 500000);
+        c.clock.add(500000);
+        assert.strictEqual((await c.call('POST', `/rooms/${RID}/quizzes/${qid}/runs/${runId}/sync`, {}, st(3, S3))).status, 200);
+    } finally { c.close(); }
+});

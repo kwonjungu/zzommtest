@@ -95,9 +95,15 @@ try:
                 if how == 'text': src.fill(what)
                 else: T.locator('input[aria-label="문서 고르기"]').set_input_files(what()); T.wait_for_function("() => !document.querySelector('.zq-import [role=status]')?.textContent.includes('뽑고 있어요')", timeout=30000); T.wait_for_timeout(400)
                 r['뽑은 글'] = len(src.input_value()); r['안내'] = T.locator('.zq-import [role=status]').inner_text()[:60]
-                ocr = T.locator('.zq-ocr button')
+                ocr = T.locator('.zq-ocr-go')
                 if ocr.count() and ocr.first.is_visible():
-                    ocr.first.click(); expect(ocr.first).to_be_hidden(timeout=30000); r['글자 읽기'] = '함'; r['뽑은 글'] = len(src.input_value()); r['안내'] = T.locator('.zq-import [role=status]').inner_text()[:60]
+                    # R4-01/02: 고르기 전과 확인 전에는 보내지 못한다. 쪽 그림이 보이고, 고른 쪽만 간다
+                    assert ocr.first.is_disabled(), '쪽을 고르기 전에 글자 읽기가 눌림'
+                    thumbs = T.locator('.zq-ocr-thumb'); expect(thumbs.first.locator('img')).to_have_attribute('src', re.compile('^blob:'), timeout=15000)
+                    for i in range(thumbs.count()): thumbs.nth(i).click()
+                    assert ocr.first.is_disabled(), '학생 정보 확인 전에 글자 읽기가 눌림'
+                    T.locator('.zq-ocr-sure').check(); ocr.first.click(); expect(T.locator('.zq-ocr-go')).to_have_count(0, timeout=30000)
+                    r['글자 읽기'] = '함'; r['뽑은 글'] = len(src.input_value()); r['안내'] = T.locator('.zq-import [role=status]').inner_text()[:60]
                 T.locator('.zq-foot input[type=checkbox]').check()
                 go = T.get_by_role('button', name='쭈미와 만들기' if path == 'agent' else '바로 만들기')
                 if go.is_disabled(): r['결과'] = 'blocked'; raise StopIteration

@@ -425,3 +425,10 @@
 .za-in { flex: 1 1 auto; min-width: 0; min-height: 48px; }
 .za-fix { padding: var(--sp-3); border-radius: var(--r-lg); background: var(--tint); }
 @media (max-width: 600px) { .za-send, .za-fix { flex-wrap: wrap; } .za-send > button, .za-fix > button { flex: 1 1 100%; } .za-fix .za-face { display: none; } }
+/* 글자 읽기: 쪽 그림을 보고 고르기(R4-01) */
+.zq-ocr { display: grid; gap: 8px; }
+.zq-ocr-thumbs { display: flex; flex-wrap: wrap; gap: 8px; max-height: 260px; overflow: auto; }
+.zq-ocr-thumb { display: grid; justify-items: center; gap: 4px; min-width: 104px; min-height: 48px; padding: 6px; border: 1px solid var(--hair); border-radius: 12px; background: var(--white); color: var(--ink); font-size: var(--fs-caption); }
+.zq-ocr-thumb img { width: 96px; height: 120px; object-fit: contain; background: var(--white); }
+.zq-ocr-thumb[aria-pressed="true"] { border: 3px solid var(--blue); background: var(--tint); font-weight: var(--w-strong); }
+.zq-ocr-thumb[aria-pressed="true"] span::before { content: "✓ "; }

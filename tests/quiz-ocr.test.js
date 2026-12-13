@@ -21,11 +21,11 @@ async function setup({ status = 200, json = { text: '씨가 싹 트려면 물이
     const app = express();
     app.use('/api', O.createRouter({ fb, redis, auth: createFakeAuth({ fb }), env: key ? { UPSTAGE_API_KEY: key } : {}, fetchImpl }));
     const srv = app.listen(0), base = `http://127.0.0.1:${srv.address().port}/api`;
-    const send = async (buf, teacher = 'u1', type = 'image/jpeg') => {
-        const r = await fetch(`${base}/rooms/${RID}/quiz/ocr`, { method: 'POST', headers: { 'Content-Type': type, ...(teacher ? { 'X-Test-Teacher': teacher } : {}) }, body: buf });
+    const send = async (buf, teacher = 'u1', type = 'image/jpeg', confirmed = true) => {
+        const r = await fetch(`${base}/rooms/${RID}/quiz/ocr`, { method: 'POST', headers: { 'Content-Type': type, ...(confirmed ? { 'X-Class-Confirmed': '1' } : {}), ...(teacher ? { 'X-Test-Teacher': teacher } : {}) }, body: buf });
         return { status: r.status, body: await r.json().catch(() => ({})) };
     };
-    return { send, calls, fb, close: () => srv.close() };
+    return { send, calls, fb, redis, close: () => srv.close() };
 }
 
 test('그림 한 장을 Upstage OCR(model=ocr)로 넘겨 글만 돌려주고, 아무것도 저장하지 않는다', async () => {
@@ -55,4 +55,16 @@ test('막기: 남의 반, 동의 전, 그림이 아닌 것(머리 글만 그림�
     s = await setup({ key: '' }); try { assert.strictEqual((await s.send(JPG)).body.error, 'no_ai'); } finally { s.close(); }
     s = await setup({ status: 400, json: { error: { code: '<script>secret' } } });
     try { const r = await s.send(JPG); assert.strictEqual(r.body.error, 'ocr_failed'); assert.ok(!JSON.stringify(r.body).includes('script')); } finally { s.close(); }
+});
+
+test('R4-02: 선생님이 학생 정보가 없는 수업 자료라고 확인한 표시가 없으면 400, Upstage 도 횟수도 건드리지 않는다', async () => {
+    const s = await setup();
+    try {
+        const r = await s.send(JPG, 'u1', 'image/jpeg', false);
+        assert.strictEqual(r.status, 400); assert.strictEqual(r.body.error, 'confirm_required');
+        assert.strictEqual(s.calls.length, 0);
+        assert.deepStrictEqual(s.redis.keysLike(/quizai/), [], '막힌 요청은 횟수를 빼지 않는다');
+        assert.strictEqual((await s.send(JPG, 'u1', 'image/jpeg;class-confirmed=1', false)).status, 200, '그림 종류 꼬리표로 확인한 것도 받는다(지금 api.js 는 머리를 못 붙인다)');
+        assert.strictEqual((await s.send(JPG, 'u1', 'image/jpeg;class-confirmed=0', false)).status, 400);
+    } finally { s.close(); }
 });

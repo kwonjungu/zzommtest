@@ -261,8 +261,8 @@ export const studentCall = (method, path, body) => request(method, path, { body:
 // 퀴즈 도우미 쭈미(lib/quiz-agent.js): 묻기, 만들기, 고치기. 만들고 다시 풀기까지 하므로 오래 걸릴 수 있다
 export const quizAgent = async (rid, body) => request('POST', `/rooms/${enc(rid)}/quiz/agent`, { body, headers: await teacherHeaders(), timeout: 90000 });
 // 글자 없는 쪽 그림 한 장의 글을 읽는다(lib/quiz-ocr.js). 몸은 그림 그대로
-export const quizOcr = async (rid, blob) => {
-  const r = await fetch(`/api/rooms/${enc(rid)}/quiz/ocr`, { method: 'POST', headers: { ...(await teacherHeaders()), 'Content-Type': blob.type || 'image/jpeg' }, body: blob }).catch(() => { throw new ApiError(0, 'network', '인터넷 연결을 확인해 주세요.'); });
+export const quizOcr = async (rid, blob, { confirmed = false } = {}) => {
+  const r = await fetch(`/api/rooms/${enc(rid)}/quiz/ocr`, { method: 'POST', headers: { ...(await teacherHeaders()), 'Content-Type': String(blob.type || 'image/jpeg').split(';')[0], ...(confirmed ? { 'X-Class-Confirmed': '1' } : {}) }, body: blob }).catch(() => { throw new ApiError(0, 'network', '인터넷 연결을 확인해 주세요.'); });
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new ApiError(r.status, j?.error || 'http_' + r.status, j?.message || '잠시 뒤 다시 해 주세요.', j || {});
   return j;

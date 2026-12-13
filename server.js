@@ -51,14 +51,14 @@ function mountApi(deps, target = app) {
 // ClassError 는 status 와 code 그대로, 그 밖은 원문(내부 주소, Google API 문구)을 내보내지 않고 일반 문구로.
 function errorHandler(err, req, res, next) {
     if (res.headersSent) return next(err);
-    const { ClassError } = require('./lib/shared/util');
+    const { ClassError, safeErr } = require('./lib/shared/util');
     if (err instanceof ClassError) {
         if (err.status === 429 && err.extra?.retryAfter) res.set('Retry-After', String(err.extra.retryAfter));
         return res.status(err.status).json({ error: err.code, message: err.message });
     }
     if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'bad_json', message: '요청 형식이 올바르지 않습니다.' });
     if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'too_large', message: '보낸 자료가 너무 큽니다.' });
-    console.error('[class]', req.method, req.path, err && (err.code || ''), String(err && err.message || '').split(', command was:')[0].slice(0, 200));   // Upstash 오류 글 뒤에 붙는 명령 인자(별명, 답)를 남기지 않는다(R4-4)
+    console.error('[class]', req.method, req.path, safeErr(err));   // Upstash 오류 글 뒤에 붙는 명령 인자(별명, 답)를 남기지 않는다(R4-06)
     // 저장소 장애(구글 API 5xx, 시간 초과, 연결 끊김)는 다시 시도해도 되는 503, 그 밖은 500
     const upstream = err && (Number(err.status) >= 500 || /deadline|ECONN|ETIMEDOUT|fetch failed|redis/i.test(String(err.code || err.message || '')));
     res.status(upstream ? 503 : 500).json(upstream
@@ -82,12 +82,12 @@ try {
             const sec = process.env.CRON_SECRET;
             if (!sec || req.get('authorization') !== `Bearer ${sec}`) return res.status(401).json({ error: 'unauthorized' });
             try { res.json(await require('./lib/purge').createPurge({ fb, redis }).run({ budgetMs: 50000 })); }
-            catch (e) { console.error('[class purge]', e.message); res.status(500).json({ error: 'purge_failed', message: '정리 작업이 실패했어요.' }); }
+            catch (e) { console.error('[class purge]', require('./lib/shared/util').safeErr(e)); res.status(500).json({ error: 'purge_failed', message: '정리 작업이 실패했어요.' }); }
         });
         deps.lessonGuard = lessons.assertLessonWritable;
         mountApi(deps);
     }
-} catch (e) { console.error('api mount failed:', e.message); deps = null; }
+} catch (e) { console.error('api mount failed:', require('./lib/shared/util').safeErr(e)); deps = null; }
 app.use('/api', (req, res) => res.status(deps ? 404 : 503).json(deps
     ? { error: 'not_found', message: '없는 주소예요.' }
     : { error: 'not_ready', message: '서버 설정이 아직 끝나지 않았어요.' }));

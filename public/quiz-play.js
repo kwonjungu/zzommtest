@@ -17,6 +17,10 @@ export function nextOpen(count, answered, from = -1) {
   for (let k = 1; k <= count; k++) { const i = (from + k + count) % count; if (!answered[i]) return i; }
   return -1;
 }
+// 마감 확인 예약: 남은 시간 뒤(0.8초 여유). 기기 시계로 이미 지났으면 0(바로 서버에 묻는다), 너무 멀면 -1(예약 안 함)
+export const closeWait = (closeAt, nowMs) => { const ms = Number(closeAt) - nowMs; return ms <= 0 ? 0 : ms < 2e9 ? ms + 800 : -1; };
+// 마감 확인이 실패한 뒤 다시 묻는 간격. 서버가 아직 마감 전이라며 남은 시간(left)을 주면 그 뒤에 묻는다(R4-15)
+export const syncAgain = e => { const left = Number(e?.extra?.left); return e?.code === 'run_open' && left > 0 ? Math.min(left + 800, 2e9) : 4000; };
 export const choicesOf = item => item.type === 'mc' ? item.choices.map((c, i) => ({ v: String(i), text: c })) : item.type === 'ox' ? [{ v: 'O', text: 'O' }, { v: 'X', text: 'X' }] : [];
 
 export function mountQuizPlay(el, { lid, rid, sid, no, run, api }) {
@@ -293,9 +297,19 @@ export function mountQuizPlay(el, { lid, rid, sid, no, run, api }) {
     function askSync() {
       if (sync >= 6 || askSync.on) return;
       askSync.on = true; sync++;
-      later(async () => { try { await api.studentCall('POST', base(ids) + '/sync', {}); } catch { /* 다음에 다시 */ } askSync.on = false; if (!my?.reveal) later(askSync, 4000); }, 300 + Math.random() * 2500);
+      later(async () => {
+        let wait = 4000;
+        try { await api.studentCall('POST', base(ids) + '/sync', {}); }
+        catch (e) { wait = syncAgain(e); if (wait > 4000) sync = 0; }   // 아직 마감 전: 서버 시각으로 다시 예약(횟수는 처음부터)
+        askSync.on = false; if (!my?.reveal) later(askSync, wait);
+      }, 300 + Math.random() * 2500);
     }
-    const arm = () => { const ms = r.closeAt - Date.now(); if (ms > 0 && ms < 2e9) { later(() => { if (shown !== 'review') { if (shown !== 'q') shown = ''; askSync(); } }, ms + 800); arm.on = r.closeAt; } };
+    // 기기 시계로 마감이 이미 지났어도 서버에 묻는다(R4-15: 시계가 빠른 학생은 예약이 아예 없어 정답을 못 봤다)
+    const arm = () => {
+      arm.on = r.closeAt;
+      const ms = closeWait(r.closeAt, Date.now());
+      if (ms >= 0) later(() => { if (shown !== 'review' && !my?.reveal) { if (shown !== 'q') shown = ''; askSync(); } }, ms);
+    };
     watch(docBase(ids), d => { if (!d) return once('none', () => message('퀴즈를 찾지 못했어요', '선생님께 알려 주세요.', 'oops')); r = d; if (arm.on !== d.closeAt) arm(); if (d.status === 'closed' && shown === 'q') shown = ''; draw(); }, () => message('퀴즈를 불러오지 못했어요', '선생님께 알려 주세요.', 'oops'));
     watch(`${docBase(ids)}/students/${sid}`, d => { my = d; gotMy = true; if (d?.reveal && shown !== 'review') shown = ''; draw(); }, () => { gotMy = true; draw(); });
   }

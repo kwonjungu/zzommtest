@@ -35,6 +35,14 @@ api.setConsentHandler(() => {
   consentStep();
 });
 
+// 교사 화면을 떠날 때(뒤로 가기로 첫 화면): 준비함과 수업 구독, 타이머를 걷고 반 인증을 푼다(R4-16)
+export function stopTeacher() {
+  if (openPrep) { try { openPrep.destroy(); } catch { /* 이미 정리됨 */ } openPrep = null; }
+  if (openLesson) { try { openLesson.cleanup(); } catch { /* 이미 정리됨 */ } openLesson = null; }
+  document.querySelector('.lost-bar')?.remove();
+  return api.classSignOut().catch(() => { /* 이미 나감 */ });
+}
+
 export async function startTeacher() {
   // 첫 화면에서 들어오면 기록을 하나 쌓아 뒤로 가기가 첫 화면으로 돌아가게 한다(R4-2: 앱 밖으로 나갔다)
   if (location.hash !== '#teacher') history.pushState(null, '', '#teacher'); else history.replaceState(null, '', '#teacher');

@@ -153,12 +153,17 @@ async function importVerified(url, sha) {
   const u = URL.createObjectURL(new Blob([buf], { type: 'text/javascript' }));
   try { return await import(/* @vite-ignore */ u); } finally { setTimeout(() => URL.revokeObjectURL(u), 60000); }
 }
+// 구형 브라우저(Chrome 148 미만)에는 Math.sumPrecise 가 없어 pdf.js 가 권한 잠금 PDF 에서 멈춘다(R4-1, 실물 대조). 문서 올리기(convert/pdf.js)와 같게
+// 해시를 확인한 본체와 worker 바이트 앞에 정의를 붙인다. worker 는 따로 돌아 페이지에만 넣으면 소용없다
+const POLY = new TextEncoder().encode('if(!Math.sumPrecise){Math.sumPrecise=function(it){let s=0,c=0;for(const x of it){const t=s+x;c+=Math.abs(s)>=Math.abs(x)?(s-t)+x:(x-t)+s;s=t}return s+c}}\n');
+const withPoly = buf => { const b = new Uint8Array(buf), o = new Uint8Array(POLY.length + b.length); o.set(POLY); o.set(b, POLY.length); return o; };
 let pdfjsP = null, rhwpP = null;
 function loadPdfjs() {
   return pdfjsP ||= (async () => {
-    const lib = await importVerified(VENDOR.pdfjs.lib, VENDOR.pdfjs.libSha256);
-    const wbuf = await fetchVerified(VENDOR.pdfjs.worker, VENDOR.pdfjs.workerSha256);
-    lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([wbuf], { type: 'text/javascript' }));
+    const [lbuf, wbuf] = await Promise.all([fetchVerified(VENDOR.pdfjs.lib, VENDOR.pdfjs.libSha256), fetchVerified(VENDOR.pdfjs.worker, VENDOR.pdfjs.workerSha256)]);
+    const u = URL.createObjectURL(new Blob([withPoly(lbuf)], { type: 'text/javascript' }));
+    let lib; try { lib = await import(/* @vite-ignore */ u); } finally { setTimeout(() => URL.revokeObjectURL(u), 60000); }
+    lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([withPoly(wbuf)], { type: 'text/javascript' }));
     return lib;
   })().catch(e => { pdfjsP = null; throw e; });
 }
@@ -183,6 +188,7 @@ export async function readPdf(pdfjs, buf) {
   let doc;
   try { doc = await task.promise; }
   catch { throw new ExtractError('bad_pdf', 'PDF 를 열 수 없어요(깨졌거나 암호가 걸린 파일).'); }
+  if (!doc.numPages) { try { await task.destroy(); } catch { /* 무시 */ } throw new ExtractError('no_pages', '쪽이 없는 문서예요. 다른 파일을 골라 주세요.'); }
   const n = Math.min(doc.numPages, MAX_PAGES), pages = [];
   for (let i = 1; i <= n; i++) {
     try {
@@ -225,6 +231,13 @@ export async function pageImage(file, n, { edge = 2000, quality = 0.85 } = {}) {
 }
 export const ocrPage = (p, text) => ({ ...p, text: String(text || '').trim(), ...classifyPage(text), ocr: true });
 
+// rhwp 0.9 의 getPageText 는 글을 JSON 글자열로 감싸 돌려준다("\r\n백암…" 처럼, R4-1 실물 대조). 한 번 풀고 줄바꿈을 정리한다
+export function hwpText(v) {
+  let t = String(v ?? '');
+  if (/^\s*"/.test(t)) { try { const x = JSON.parse(t); if (typeof x === 'string') t = x; } catch { /* 감싼 글이 아니면 그대로 */ } }
+  return t.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 // HWP 5.x: @rhwp/core. 쪽마다 글을 꺼내는 함수 이름이 판마다 다를 수 있어 있는 것을 쓴다(Q01-laneB: getPageText).
 export async function extractHwp(buf) {
   const mod = await loadRhwp();
@@ -237,7 +250,7 @@ export async function extractHwp(buf) {
   if (!count || !getText) throw new ExtractError('hwp_unsupported', '이 한/글 파일은 글을 뽑을 수 없어요. HWPX 로 저장해 올려 주세요.');
   const pages = [];
   for (let i = 0; i < count; i++) {
-    try { pages.push(page(i + 1, String(getText(i) || ''))); }
+    try { pages.push(page(i + 1, hwpText(getText(i)))); }
     catch { pages.push(page(i + 1, '', { failed: '이 쪽을 읽지 못했어요.' })); }
   }
   try { d.free?.(); } catch { /* 무시 */ }

@@ -19,8 +19,10 @@ function home() {
       pick('teacher', '선생님', '로그인하고 수업 열기', 'btn-ghost'))));
 }
 
+let teacherOn = false;   // 교사 화면을 한 번이라도 불렀는가(뒤로 가기 때 정리할 것이 있는가)
 async function go(who, opts = {}) {
   try {
+    if (who === 'teacher') teacherOn = true;
     if (who === 'student') (await import('./student.js')).startStudent(opts);
     else (await import('./teacher.js')).startTeacher(opts);
   } catch (e) {
@@ -43,5 +45,10 @@ function boot() {
 
 boot();
 // 선생님 화면에서 뒤로 가기로 '#teacher' 가 빠지면 첫 화면으로(학생 화면은 기록을 쌓지 않는다)
-window.addEventListener('popstate', () => { if (!location.hash) home(); });
+// 첫 화면만 바꾸면 수업 구독과 타이머가 뒤에 남아 읽기가 계속 나간다. 먼저 교사 화면을 걷는다(R4-16)
+window.addEventListener('popstate', async () => {
+  if (location.hash) return;
+  if (teacherOn) { try { await (await import('./teacher.js')).stopTeacher(); } catch { /* 정리 실패해도 첫 화면은 띄운다 */ } }
+  home();
+});
 export { go, home };

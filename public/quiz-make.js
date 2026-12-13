@@ -86,12 +86,21 @@ export function toAgentItem(c) {
     pairs: c.type === 'pair' ? c.pairs.map(p => ({ term: clean(p.term), meaning: clean(p.meaning) })).filter(p => p.term) : null };
 }
 // 쭈미의 고치기 답을 카드에 반영한다(바꾸고, 빼고, 더한다). 바꾸거나 더한 카드는 다시 선생님 확인이 필요하다
+// 모든 문제가 빠지는 답은 빼기를 하지 않는다(R4-08: 초안까지 빈 채로 덮어쓰지 않게)
 export function applyRevise(cards, { remove = [], change = [], add = [] }) {
   const out = cards.slice();
   for (const { no, item } of change) if (out[no - 1]) out[no - 1] = toCard(item);
-  for (const no of [...remove].sort((a, b) => b - a)) if (out[no - 1]) out.splice(no - 1, 1);
+  const cut = [...new Set(remove)].filter(no => out[no - 1]);
+  if (cut.length < out.length || add.length) for (const no of cut.sort((a, b) => b - a)) out.splice(no - 1, 1);
   return [...out, ...add.map(toCard)];
 }
+// 고치기를 보낸 때의 문제 모양. 답이 왔을 때 이것이 달라졌으면(빼거나, 순서를 바꾸거나, 고침) 답을 쓰지 않는다(R4-13)
+export const draftKey = cards => JSON.stringify(cards.map(c => [toAgentItem(c), c.explain, c.evidence]));
+// 글자 읽기로 보낼 쪽: 선생님이 그림을 보고 고른 쪽 가운데 아직 읽지 않은 후보만, 한 번에 20쪽까지(R4-01)
+export const OCR_MAX = 20;
+export const ocrTargets = (pages, chosen) => pages.filter(p => p.ocrCandidate && !p.ocr && chosen.has(p.n)).slice(0, OCR_MAX);
+// 선생님이 '학생 얼굴, 이름, 글씨가 없는 수업 자료'라고 확인한 그림이라는 표시(R4-02). 서버(lib/quiz-ocr.js)는 이 표시가 없으면 받지 않는다
+export const markConfirmed = blob => new Blob([blob], { type: (String(blob.type || 'image/jpeg').split(';')[0] || 'image/jpeg') + ';class-confirmed=1' });
 // 저장할 묶음: 낱말 짝과 다른 문제가 섞였으면 둘로 나눈다(서버는 낱말 짝이 든 꾸러미를 회차로 내지 않는다)
 export function splitForSave(items) {
   const words = items.filter(i => i.type === 'pair'), rest = items.filter(i => i.type !== 'pair');
@@ -153,18 +162,32 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     ui = { review: true, save: all };
     const t = h('h2', { class: 'sr-only' }, '문제 확인');
     const fix = agent && h('input', { type: 'text', class: 'zq-in za-in', maxlength: 300, placeholder: '예: 3번을 더 쉽게, OX 문제 하나 더', 'aria-label': '쭈미에게 고쳐 달라고 하기' });
+    // 고치기: 지금 문제 전부(선생님이 직접 쓴 문제 포함)가 나가므로 처음 한 번 확인받는다(R4-04).
+    // 기다리는 동안은 문제를 빼거나 고치거나 저장하지 못하게 잠그고, 그래도 문제가 바뀌었으면 늦게 온 답은 버린다(R4-13).
+    // 쭈미가 빼자고 한 문제는 적용 전에 확인받는다(R4-08)
+    let told = false, fixing = false;
     const fixBtn = agent && btn('쭈미에게 부탁', async () => {
-      const want = fix.value.trim(); if (!want || fixBtn.disabled) return;
-      fixBtn.disabled = true; fixBtn.textContent = '고치는 중…';
+      const want = fix.value.trim(); if (!want || fixing) return;
+      if (!told && !window.confirm(`지금 문제 ${cards.length}개(직접 쓴 문제도 함께)와 부탁하는 말을 Upstage 로 보내 고쳐요. 문제에 학생 이름이나 연락처가 없나요?`)) return;
+      told = true;
+      const sent = draftKey(cards);
+      fixing = true; fixBtn.disabled = true; fixBtn.textContent = '고치는 중…'; draw();
       try {
         const r = await reviseItems(api, rid, { ...agent, items: cards.map(toAgentItem), want });
         if (dead) return;
-        cards = applyRevise(cards, r); keep(); fix.value = ''; draw(); toast(r.say);
-      } catch (e) { toast(errText(e), undefined, { error: true }); }
-      fixBtn.disabled = false; fixBtn.textContent = '쭈미에게 부탁';
+        if (draftKey(cards) !== sent) toast('기다리는 동안 문제가 바뀌어 쭈미의 답은 쓰지 않았어요. 다시 부탁해 주세요.', undefined, { error: true });
+        else {
+          const gone = (r.remove || []).filter(no => cards[no - 1]);
+          const use = gone.length && !window.confirm(`쭈미가 ${gone.join(', ')}번 문제를 빼자고 해요. 뺄까요?`) ? { ...r, remove: [] } : r;
+          cards = applyRevise(cards, use); keep(); fix.value = ''; toast(r.say);
+        }
+      } catch (e) { if (!dead) toast(errText(e), undefined, { error: true }); }
+      fixing = false; fixBtn.disabled = false; fixBtn.textContent = '쭈미에게 부탁';
+      if (!dead && ui?.review) draw();
     });
     fix?.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fixBtn.click(); } });
-    root.replaceChildren(t, h('div', { class: 'zq-head' }, btn('뒤로', leaveEdit), name),
+    const back = btn('뒤로', leaveEdit);
+    root.replaceChildren(t, h('div', { class: 'zq-head' }, back, name),
       agent ? h('div', { class: 'za-fix' }, h('img', { class: 'za-face', src: '/assets/theme/jjumi-face.svg', alt: '' }), fix, fixBtn) : '',
       list, h('div', { class: 'zq-foot zq-sticky' }, count, all));
     const answers = c => {
@@ -174,6 +197,9 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     };
     function draw() {
       const left = cards.filter(c => !c.checked).length, hand = cards.filter(c => !c.checked && c.everyday).length;
+      const lock = !!agent && fixing;   // 쭈미가 고치는 동안(R4-13)
+      list.inert = lock; back.disabled = lock; all.disabled = lock;
+      list.parentNode?.querySelector('.zq-undo')?.toggleAttribute('disabled', lock);
       list.replaceChildren(...cards.map((c, i) => h('li', { class: 'zq-checkcard' + (c.checked ? ' is-done' : '') },
         h('div', { class: 'zq-row' }, h('b', { class: 'zq-no' }, i + 1), c.level && h('span', { class: 'zq-chip' }, c.level), c.everyday && h('span', { class: 'zq-chip is-strong' }, '생활 예시, 선생님 확인'), h('span', { class: 'spacer' }),
           h('button', { type: 'button', class: 'btn-link', 'aria-label': `${i + 1}번 고치기`, onclick: () => edit({ title, cards }, i) }, '고치기'), h('button', { type: 'button', class: 'btn-link', 'aria-label': `${i + 1}번 빼기`, onclick: () => { const [gone] = cards.splice(i, 1); keep(); if (!cards.length) { cards = [gone]; return toast('문제가 하나는 있어야 해요.'); } draw(); undo(gone, i); } }, '빼기'),
@@ -348,7 +374,10 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     const had = cards.filter(c => !isBlank(c)), hadTitle = title, inEdit = !!ui && !ui.review;
     const goBack = () => { if (inEdit) { const d = dirty; edit({ title: hadTitle, cards: had.length ? had : [blankCard()] }); dirty = d; } else exit(); };
     let theFile = null;   // 글자 읽기(OCR)에 다시 쓴다
-    const ocrBox = h('div', { class: 'zq-row zq-ocr', hidden: true });
+    const ocrBox = h('div', { class: 'zq-ocr', hidden: true });
+    const chosen = new Set();   // 선생님이 그림을 보고 고른 쪽(R4-01). 처음에는 아무 쪽도 고르지 않는다
+    const sure = h('input', { type: 'checkbox', class: 'zq-ocr-sure' });
+    let thumbUrls = [], thumbGen = 0;
     let pages = [], picked = new Set(), fileName = '', edited = false, busy = false, say = '', grade = 4, want = 10;
     const kinds = new Set(['mc4', 'ox', 'short']);
     try { grade = Number(localStorage.getItem('zq_grade')) || 4; } catch { /* 무시 */ }
@@ -384,35 +413,71 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
       busy = true; state.textContent = '글을 뽑고 있어요…'; ready();
       const r = await extractFromFile(fl);
       if (dead) return;
-      busy = false; pages = r.pages; fileName = fl.name; theFile = fl; picked = new Set(pages.filter(p => p.status === 'ok').map(p => p.n));
+      busy = false; pages = r.pages; fileName = fl.name; theFile = fl; chosen.clear(); sure.checked = false; picked = new Set(pages.filter(p => p.status === 'ok').map(p => p.n));
       const s = summarize(pages);
       say = s.failed === s.total ? pages[0].reason : !picked.size ? '이 문서에는 뽑을 글이 없어요. 글을 붙여 넣어 주세요.' : '글을 뽑았어요. 읽어 보고 필요 없는 부분은 지워 주세요.';
       fill(); drawPages(); drawOcr();
     }
-    // 글자가 없는 쪽(사진, 스캔): 선생님이 눌러야 그 쪽 그림을 Upstage 로 보내 글을 읽는다(동의서 3판). 한 번에 20쪽까지
+    // 글자가 없는 쪽(사진, 스캔): 쪽마다 작은 그림을 보여 주고, 선생님이 고른 쪽만(R4-01),
+    // '학생 얼굴, 이름, 글씨가 없는 수업 자료예요'에 표시해야(R4-02) 그 쪽 그림을 Upstage 로 보내 글을 읽는다. 한 번에 20쪽까지
     function drawOcr() {
-      const todo = pages.filter(p => p.ocrCandidate && !p.ocr).slice(0, 20);   // 한 번 읽어 본 쪽은 다시 보내지 않는다
-      ocrBox.hidden = !todo.length || !theFile;
+      const cands = pages.filter(p => p.ocrCandidate && !p.ocr);   // 한 번 읽어 본 쪽은 다시 보내지 않는다
+      for (const u of thumbUrls) URL.revokeObjectURL(u);
+      thumbUrls = []; const gen = ++thumbGen;
+      ocrBox.hidden = !cands.length || !theFile;
       if (ocrBox.hidden) return ocrBox.replaceChildren();
-      const go = btn(`글자 읽기(${todo.length}쪽)`, async () => {
-        if (busy) return;
-        busy = true; ready(); go.disabled = true;
-        let done = 0, bad = 0;
-        for (const p of todo) {
-          state.textContent = `사진에서 글자를 읽고 있어요(${done + bad + 1}/${todo.length})…`;
-          try {
-            const r = await api.quizOcr(rid, await pageImage(theFile, p.n));
-            if (dead) return;
-            pages = pages.map(x => x.n === p.n ? ocrPage(x, r.text) : x);
-            if (pages.find(x => x.n === p.n).status === 'ok') picked.add(p.n);
-            done++;
-          } catch (e) { bad++; say = errText(e); if (e.status === 429 || e.status === 503) break; }
+      for (const n of [...chosen]) if (!cands.some(p => p.n === n)) chosen.delete(n);
+      const go = btn('', sendOcr, 'btn-primary zq-ocr-go');
+      const sync = () => {
+        const n = ocrTargets(pages, chosen).length;
+        go.textContent = n ? `고른 ${n}쪽 글자 읽기` : '읽을 쪽을 골라 주세요';
+        go.disabled = busy || !n || !sure.checked;
+      };
+      sure.onchange = sync;
+      const imgs = [];
+      const thumbs = h('div', { class: 'zq-ocr-thumbs', role: 'group', 'aria-label': '글자를 읽을 쪽 고르기' }, cands.map(p => {
+        const img = h('img', { alt: '', width: 96 }); imgs.push([p.n, img]);
+        const b = h('button', { type: 'button', class: 'zq-ocr-thumb', 'aria-pressed': String(chosen.has(p.n)), 'aria-label': `${p.n}쪽 그림, 눌러서 고르기`, onclick: () => {
+          if (chosen.has(p.n)) chosen.delete(p.n);
+          else if (ocrTargets(pages, chosen).length >= OCR_MAX) return toast(`한 번에 ${OCR_MAX}쪽까지 고를 수 있어요.`);
+          else chosen.add(p.n);
+          b.setAttribute('aria-pressed', String(chosen.has(p.n))); sync();
+        } }, img, h('span', {}, `${p.n}쪽`));
+        return b;
+      }));
+      // 작은 그림은 하나씩 차례로 그린다(쪽이 많은 PDF 에서 한꺼번에 그리지 않게). 상자를 다시 그리면 멈춘다
+      (async () => {
+        for (const [n, img] of imgs) {
+          if (dead || gen !== thumbGen) return;
+          try { const u = URL.createObjectURL(await pageImage(theFile, n, { edge: 240, quality: 0.7 })); if (gen !== thumbGen) { URL.revokeObjectURL(u); return; } thumbUrls.push(u); img.src = u; }
+          catch { img.replaceWith(h('span', { class: 'zq-hint' }, '그림 없음')); }
         }
-        busy = false;
-        say = done ? `${done}쪽의 글자를 읽었어요. 틀린 글자가 있을 수 있으니 읽어 보고 고쳐 주세요.` + (bad ? ` ${bad}쪽은 읽지 못했어요.` : '') : say || '글자를 찾지 못했어요.';
-        fill(); drawPages(); drawOcr();
-      }, 'btn-primary');
-      ocrBox.replaceChildren(h('span', { class: 'zq-grow zq-hint' }, '사진이나 스캔한 쪽이 있어요. 누르면 그 쪽 그림을 Upstage 로 보내 글자를 읽어요.'), go);
+      })();
+      ocrBox.replaceChildren(
+        h('p', { class: 'zq-hint' }, '사진이나 스캔한 쪽이 있어요. 그림을 보고 글자를 읽을 쪽만 골라 주세요. 고른 쪽의 그림만 Upstage 로 보내요.'),
+        thumbs,
+        h('div', { class: 'zq-row' }, h('label', { class: 'check zq-grow' }, sure, h('span', {}, '고른 쪽은 학생 얼굴, 이름, 글씨가 없는 수업 자료예요')), go));
+      sync();
+    }
+    async function sendOcr() {
+      const todo = ocrTargets(pages, chosen);
+      if (busy || !todo.length || !sure.checked) return;
+      busy = true; ready();
+      for (const b of ocrBox.querySelectorAll('button')) b.disabled = true;
+      let done = 0, bad = 0;
+      for (const p of todo) {
+        state.textContent = `사진에서 글자를 읽고 있어요(${done + bad + 1}/${todo.length})…`;
+        try {
+          const r = await api.quizOcr(rid, markConfirmed(await pageImage(theFile, p.n)), { confirmed: true });
+          if (dead) return;
+          pages = pages.map(x => x.n === p.n ? ocrPage(x, r.text) : x);
+          if (pages.find(x => x.n === p.n).status === 'ok') picked.add(p.n);
+          done++;
+        } catch (e) { bad++; say = errText(e); if (e.status === 429 || e.status === 503 || e.status === 400) break; }
+      }
+      busy = false; chosen.clear(); sure.checked = false;   // 다음에 보낼 때 다시 고르고 다시 확인한다
+      say = done ? `${done}쪽의 글자를 읽었어요. 틀린 글자가 있을 수 있으니 읽어 보고 고쳐 주세요.` + (bad ? ` ${bad}쪽은 읽지 못했어요.` : '') : say || '글자를 찾지 못했어요.';
+      fill(); drawPages(); drawOcr();
     }
     file.addEventListener('change', () => { take(file.files[0]); file.value = ''; });
     text.addEventListener('input', () => { edited = true; ready(); });

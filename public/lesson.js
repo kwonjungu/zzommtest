@@ -381,7 +381,8 @@ async function mountStudentBar(el, ctx) {
     beaconUrl: `/api${path}/heartbeat`,
     pass: api.passValue(),
     getPage: () => drawPage(ctx.lesson),
-    getExtra: () => (ctx.view === 'fail' ? { noImg: true } : {})
+    getExtra: () => (ctx.view === 'fail' ? { noImg: true } : {}),
+    onDenied: () => ctx.denied?.()
   });
   ctx.onView = () => hb.beat();
   let signal = 'none', pending = '', sending = false, clearAfterSend = false, page = drawPage(ctx.lesson);
@@ -432,8 +433,22 @@ async function mountStudentBar(el, ctx) {
   return { destroy() { hb.stop(); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };
 }
 
+// 선생님 수업 끝내기를 한 함수로: 닫기 단추의 응답과 구독의 '끝남'이 겹쳐도 정리, 알림, 요약 화면은 한 번만(R4-17)
+//   begin() 닫기 요청을 보냄, fail() 닫기 실패, closed() 닫기 성공, seen() 구독이 끝난 수업을 봄
+export function teacherEnd({ cleanup, toast, onExit }) {
+  let closing = false, done = false;
+  const finish = msg => { if (done) return; done = true; cleanup(); toast(msg); onExit?.(); };
+  return {
+    begin() { closing = true; },
+    fail() { closing = false; },
+    closed() { finish('수업을 닫았어요.'); },
+    seen() { finish(closing ? '수업을 닫았어요.' : '다른 창에서 수업을 닫았어요.'); }
+  };
+}
+
 export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
   const isT = role === 'teacher';
+  const tEnd = teacherEnd({ cleanup: () => cleanup(), toast, onExit });
   const board = h('div', { class: 'board', 'aria-label': '판서' });
   const seatsEl = isT ? h('div', { class: 'seats-box' }) : null;
   const side = isT ? h('aside', { class: 'side', 'aria-label': '학생' }, seatsEl) : null;   // 위쪽에 runbar.js 가 질문 판을 넣는다
@@ -444,7 +459,8 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
   const ctx = {
     role, rid: room.rid, room, lid, no, sid, api,
     get lesson() { return current; },
-    onLesson(fn) { listeners.add(fn); if (current) fn(current); return () => listeners.delete(fn); }
+    onLesson(fn) { listeners.add(fn); if (current) fn(current); return () => listeners.delete(fn); },
+    denied: () => { if (!isT) ended(true); }   // 심장 박동이 401, 403 이면(내보냄, 번호 넘김) 바로 끝낸다
   };
 
   // ---- 위 막대 ----
@@ -470,7 +486,9 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
     const close = h('button', { class: 'btn-ghost', type: 'button' }, '수업 닫기');
     close.addEventListener('click', async () => {
       if (!window.confirm('수업을 닫을까요? 닫으면 학생은 이 수업에 더 쓰거나 볼 수 없어요.')) return;
-      try { await api.closeLesson(lid); toast('수업을 닫았어요.'); cleanup(); onExit?.(); } catch (e) { toast(errText(e)); }
+      tEnd.begin();
+      try { await api.closeLesson(lid); } catch (e) { tEnd.fail(); toast(errText(e)); return; }
+      tEnd.closed();
     });
     // 자주 쓰는 것만 밖에: 과목 탭(runbar.js 가 채움), 모두 주목. 나머지는 더 보기
     const more = h('details', { class: 'more' }, h('summary', { class: 'btn-plain' }, '더 보기'),
@@ -516,7 +534,7 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
         closeAt = l.closeAt || 0;
         overlay.hidden = isT || !l.attention;
         // 다른 창(다른 기기)에서 닫은 수업: 선생님 창도 요약으로 넘긴다(R4-2: 무엇을 눌러도 '수업이 끝났습니다'만 나왔다)
-        if (l.status === 'ended') { if (isT) { toast('다른 창에서 수업을 닫았어요.'); cleanup(); onExit?.(); } else ended(); }
+        if (l.status === 'ended') { if (isT) tEnd.seen(); else ended(); }
         for (const fn of listeners) { try { fn(l); } catch { /* 모듈 오류는 틀을 멈추지 않는다 */ } }
       }, (e, kind) => {
         if (done) return;

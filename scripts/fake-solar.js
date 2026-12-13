@@ -23,7 +23,7 @@ function items(text, kinds) {
 function reply(body) {
     const name = body.response_format?.json_schema?.name, msgs = body.messages || [], text = sourceOf(msgs);
     if (name === 'quiz_ask') {
-        const turns = msgs.filter(m => m.role === 'user' && m.content.startsWith('선생님 답')).length;
+        const turns = msgs.filter(m => m.role === 'user').reduce((n, m) => n + (m.content.match(/선생님 답:/g) || []).length, 0);   // 나눈 말은 user 메시지 하나에 모여 온다(R4-07)
         return turns ? { say: '좋아요, 이제 만들어 볼게요.', chips: [], ready: true, count: 5, kinds: ['mc4', 'ox'], level: '고르게' }
             : { say: `${sentences(text)[0]?.slice(0, 12) || '이'} 자료네요! 언제 쓸 퀴즈인가요?`, chips: ['수업 마무리', '단원 평가'], ready: false, count: 10, kinds: ['mc4', 'ox', 'short'], level: '고르게' };
     }

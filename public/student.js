@@ -27,6 +27,8 @@ export function afterBlocked({ lid, live, last, now }) {
 }
 // 인터넷이 끊긴 오류인가. 파일(모듈)을 못 받은 오류는 code 가 없고 글이 영어라 끊김으로 본다
 export const isNet = e => !e?.code || e.code === 'network';
+// 수업이 끝난 뒤 할 일: 개인 기기 반(personalDevices)만 다음 수업을 기다리고, 공용 기기는 출입증을 지우고 코드부터(R4-05)
+export const afterEnded = p => (p?.personal ? 'wait' : 'code');
 
 // 수업 중 연결 살피기: paint('down') 끊김, paint('back') 다시 이어짐, paint('') 지움.
 // 끊긴 동안에만 probe 를 부르고, 화면이 안 보이면 부르지 않는다. 서버가 오류로라도 답하면 이어진 것이다
@@ -58,8 +60,8 @@ const fmt = s => (s.length > 4 ? s.slice(0, 4) + '-' + s.slice(4) : s);
 
 export async function startStudent({ code = '', resume = false } = {}) {
   topRight();
-  // 공용 기기에서는 다시 들어가기 전에 누구인지 묻는다: 앞 시간 학생이 나가기를 안 눌러도 다음 학생이 그 번호로 들어가지 않게(R4-4)
-  if (resume) { const p = api.loadPass(); return p && !p.personal ? whoView(p) : resumeFlow(); }
+  // 같은 탭 새로 고침은 그대로 이어 들어간다. 공용 기기의 출입증은 수업이 끝나면 지워지므로(endedView) 다음 학생에게 남지 않는다(R4-05)
+  if (resume) return resumeFlow();
   codeView(code);
   if (clean(code).length === 8) submitCode(clean(code));
 }
@@ -136,14 +138,6 @@ function nickView(code, was = '', msg = '') {
   if (msg) fieldError(inp, msg); else inp.focus();
 }
 
-function whoView(p) {
-  show(h('section', { class: 'section center stack' },
-    h('img', { class: 'jjumi', src: '/assets/theme/jjumi-hello.svg', alt: '' }),
-    h('h1', {}, `${p.no}번 ${p.nick || ''}, 맞나요?`),
-    h('div', { class: 'row out-acts' },
-      h('button', { class: 'btn-primary entry-go', type: 'button', onclick: resumeFlow }, '네, 들어갈게요'),
-      h('button', { class: 'btn-plain', type: 'button', onclick: () => { api.clearPass(); api.classSignOut(); codeView(); } }, '아니에요, 내 코드 넣기'))), { kid: true });
-}
 async function resumeFlow() {
   stopWait();
   show(h('section', { class: 'section center' }, h('p', { class: 'big-note' }, '다시 들어가는 중…')), { kid: true });
@@ -347,12 +341,17 @@ function mountQuestionBox({ lid, api, dropped }) {
 }
 
 function endedView() {
+  stopWait();
+  // 공용 기기: 앞 학생의 출입증이 다음 학생에게 남지 않게 여기서 지운다. 다음 수업은 개인 코드를 넣어 들어온다(R4-05)
+  const keep = afterEnded(api.loadPass()) === 'wait';
+  if (!keep) { api.clearPass(); api.classSignOut(); }
   show(h('section', { class: 'section center' },
     h('img', { class: 'jjumi', src: '/assets/theme/jjumi-done.svg', alt: '' }),
     h('h1', {}, '수업이 끝났어요'),
-    h('p', {}, '수고했어요!'),
+    h('p', {}, keep ? '수고했어요!' : '수고했어요! 다음 수업에는 내 코드를 넣어 들어와요.'),
     h('div', { class: 'row' },
-      h('button', { class: 'btn-primary', type: 'button', onclick: waitView }, '다음 수업 기다리기'),
+      keep ? h('button', { class: 'btn-primary', type: 'button', onclick: waitView }, '다음 수업 기다리기')
+        : h('button', { class: 'btn-primary', type: 'button', onclick: () => codeView() }, '내 코드 넣기'),
       h('button', { class: 'btn-plain', type: 'button', onclick: leave }, '나가기'))), { kid: true });
 }
 
