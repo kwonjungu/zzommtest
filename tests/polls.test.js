@@ -405,6 +405,9 @@ test('W14 최근 질문 다시 쓰기: 출제한 질문만 최신 3개, 답과 p
     ]);
     assert.deepStrictEqual(out.map(x => x.question), ['최근 질문', '질문 3', '질문 2']);
     assert.ok(out.every(x => !('pid' in x) && !('answers' in x)));
+    const draft = (qid, kind, question, at, options) => ({ qid, kind, question, pid: 'p' + qid, publishedAt: at, options });
+    const uniq = recentQuestionDrafts([draft('a', 'ox', '이해했나요?', 9), draft('b', 'choice', '과일은?', 8, ['배', '귤']), draft('c', 'choice', '과일은?', 7, ['배', '귤']), draft('d', 'choice', '과일은?', 6, ['감', '귤'])]);
+    assert.deepStrictEqual(uniq.map(x => x.qid), ['b', 'd'], '빠른 질문에 있는 것과 똑같은 질문은 되풀이하지 않는다');
 });
 
 test('U-D3-1: 끊겨서 못 낸 답은 연결이 돌아오면 같은 답을 한 번 다시 보내고, already_answered 는 낸 것으로 본다', async () => {

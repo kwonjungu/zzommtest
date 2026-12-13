@@ -17,10 +17,13 @@ const QUICK = [
 const RECENT_MAX = 3;
 
 // 이미 출제한 교사 질문만 다시 쓴다. 답과 회차 id는 새 초안에 넘기지 않는다.
+const sameAsk = (a, b) => a.kind === b.kind && String(a.question).trim() === String(b.question).trim()
+  && (a.kind !== 'choice' || JSON.stringify(a.options || []) === JSON.stringify(b.options || []));
 export function recentQuestionDrafts(drafts, limit = RECENT_MAX) {
   return (drafts || [])
     .filter(d => d?.pid && KIND_BUTTONS.some(([kind]) => kind === d.kind) && String(d.question || '').trim())
     .sort((a, b) => Number(b.publishedAt || b.createdAt || b.updatedAt || 0) - Number(a.publishedAt || a.createdAt || a.updatedAt || 0))
+    .filter((d, i, all) => all.findIndex(x => sameAsk(x, d)) === i && !QUICK.some(q => sameAsk({ kind: q.kind, question: q.text, options: q.options }, d)))   // 같은 질문은 한 번만, 위에 있는 빠른 질문은 빼고
     .slice(0, Math.max(0, Math.min(RECENT_MAX, Number(limit) || RECENT_MAX)))
     .map(d => ({ qid: d.qid, kind: d.kind, question: d.question, options: Array.isArray(d.options) ? [...d.options] : [] }));
 }
@@ -217,11 +220,11 @@ export function mountTeacherQuestion(qbox, { lid, api, onPlan = () => {} }) {
     });
     const recentBox = h('div', { class: 'qf-recent', role: 'group', 'aria-label': '최근 질문 다시 쓰기', hidden: true });
     el.replaceChildren(h('div', { class: 'qf' },
-      recentBox,
       h('div', { class: 'qf-row', role: 'group', 'aria-label': '빠른 질문' }, h('span', { class: 'qf-name' }, now ? '누르면 바로 떠요' : '누르면 들어가요'), quick),
       h('div', { class: 'qf-row' }, h('span', { class: 'qf-name', 'aria-hidden': 'true' }, '직접 적기'), h('div', { class: 'qf-text' }, text)),
       h('div', { class: 'qf-row', role: 'group', 'aria-label': '답하는 방법' }, h('span', { class: 'qf-name' }, '답하는 방법'), kinds),
       optBox,
+      recentBox,   // 늦게 불려 온다. 누르면 바로 나가는 빠른 질문을 밀지 않게 아래에 둔다
       h('div', { class: 'qf-end' }, save)));
     api.drafts(lid).then(({ drafts = [] } = {}) => {
       const recent = recentQuestionDrafts(drafts);

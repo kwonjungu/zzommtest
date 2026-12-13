@@ -1,0 +1,3 @@
+# 외부 코드 사본은 해시로 확인한다. Windows 에서 새로 꺼낼 때 줄바꿈을 바꾸지 않는다
+public/vendor/** -text
+*.sh text eol=lf

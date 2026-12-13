@@ -5,6 +5,10 @@
 .qf-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
 .qf-name { flex: none; width: 124px; font-size: var(--fs-small); font-weight: var(--w-strong); }
 .qf-text { flex: 1 1 260px; }
+.qf-recent { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.qf-recent[hidden] { display: none; }
+.qf-recent-item { max-width: 320px; }
+.qf-recent-item > span:first-child { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .qf .poll-input { width: 100%; min-height: 48px; font-size: var(--fs-body); }
 .qf .field-error { margin: var(--sp-1) 0 0; }
 .qf-quick, .qf-kind { background: var(--white); border: 1px solid var(--blue); color: var(--blue); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-4); min-height: 48px; }

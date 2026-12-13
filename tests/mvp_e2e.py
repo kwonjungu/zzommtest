@@ -570,7 +570,7 @@ with sync_playwright() as pw:
     expect(recent_button).to_be_visible(timeout=8000)
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
         T.set_viewport_size({"width": width, "height": height})
-        T.screenshot(path=f"/tmp/l10-recent-{width}x{height}.png", full_page=True)
+        T.screenshot(path=os.path.join(OUT, f"L10-최근질문-{width}x{height}.png"), full_page=True)
     T.set_viewport_size({"width": 1366, "height": 768})
     recent_button.click()
     T.wait_for_function(
@@ -599,7 +599,7 @@ with sync_playwright() as pw:
         and "result" not in recent_after["poll"]
     )
     recent_tally = T.evaluate(
-        "async a => (await (await fetch('/api/lessons/' + encodeURIComponent(a.lid) + '/polls/' + encodeURIComponent(a.pid) + '/tally')).json())",
+        "async a => (await import('/api.js')).teacherCall('GET', `/lessons/${a.lid}/polls/${a.pid}/tally`)",
         {"lid": lid, "pid": recent_after["lesson"]["step"]["pid"]},
     )
     assert recent_tally.get("total") == 0, (

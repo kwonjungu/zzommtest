@@ -272,9 +272,11 @@ test('B 중간 1: 수업 글은 지우지 않는다(지역 이름, 길이와 수
 
 test('B 중간 1: 긴 글(상한 2만 자)도 가리기가 오래 걸리지 않는다', () => {
     for (const unit of ['가나시', '가나시 ', '서울', '가', '1', '0 ', '1동', '가1로', 'a.']) {
-        const t = unit.repeat(Math.floor(Q.LIMIT.textMax / unit.length)), t0 = Date.now();
-        Q.scrub(t);
-        assert.ok(Date.now() - t0 < 1500, `${unit} 되풀이 ${Date.now() - t0}ms`);
+        // 시계 대신 늘어나는 모양을 본다: 길이가 네 배일 때 시간이 여덟 배를 넘으면 제곱으로 느려지는 것이다(제곱이면 열여섯 배).
+        // 짧은 시간은 재기 어려우므로 60ms 안이면 통과. 컴퓨터가 바빠 튀는 값은 다섯 번 가운데 가장 빠른 것으로 거른다
+        const time = n => { const t = unit.repeat(Math.floor(n / unit.length)); let b = Infinity; for (let k = 0; k < 5; k++) { const t0 = performance.now(); Q.scrub(t); b = Math.min(b, performance.now() - t0); } return b; };
+        const long = time(Q.LIMIT.textMax);
+        assert.ok(long < 60 || long < 8 * time(Q.LIMIT.textMax / 4), `${unit} 되풀이 ${long}ms`);
     }
 });
 
@@ -321,4 +323,9 @@ test('PDF 글 뽑기: 닫다가 실패해도 뽑은 글은 버리지 않는다',
   const x = await X();
   const r = await x.readPdf(fakePdfjs(() => { throw new Error('닫기 실패'); }), new ArrayBuffer(8));
   assert.equal(r.pages[0].status, 'ok');
+});
+
+test('이메일 가리기: 글 가운데, 여러 개, 점과 더하기가 든 주소', () => {
+  assert.equal(Q.scrub('문의 a.b+c@goe.go.kr 또는x_1@ex-am.com입니다'), '문의 [가림] 또는[가림]입니다');
+  assert.equal(Q.scrub('골뱅이 @ 만 있는 글, 값 3@ 2'), '골뱅이 @ 만 있는 글, 값 3@ 2');
 });
