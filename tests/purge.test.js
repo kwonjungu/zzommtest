@@ -338,3 +338,21 @@ test('M1-F: 수업 색인 class:lessonkeys:<lid> 에 등록된 원표 키(문서
     assert.strictEqual(await redis.get(lessonKeysKey(LID)), null);
     assert.strictEqual(await redis.get('zz:notmine'), 1);   // class: 밖 키는 등록돼 있어도 안 지움
 });
+
+test('U-D3-2: 반 정리는 다음 수업 준비함(prep/main, assets, drafts)과 class/{rid}/prep/ 파일까지 지우고 다른 반 준비함은 남긴다', async () => {
+    const { fb, redis, now } = setup();
+    const set = (p, d) => fb.docs.set(p, d);
+    for (const rid of [RID, RID2]) {
+        set(`class_rooms/${rid}/prep/main`, { items: [{ id: 'pabcdefg', kind: 'page', assetId: 'aabcdefabcdefab', n: 1, pageNo: 1, tab: 't0' }], ver: 2, nextPageNo: 2 });
+        set(`class_rooms/${rid}/prep/main/assets/aabcdefabcdefab`, { name: '자료', pages: 1, status: 'ready' });
+        set(`class_rooms/${rid}/prep/main/assets/meta`, { pages: 1 });
+        set(`class_rooms/${rid}/prep/main/drafts/qabcdefabcdefab`, { kind: 'ox', question: '?' });
+        fb.put(`class/${rid}/prep/aabcdefabcdefab/p1.webp`, 100, 'image/webp');
+    }
+    const P = createPurge({ fb, redis, now });
+    assert.strictEqual(await P.purgeRoom(RID, now() + 60000), true);
+    assert.deepStrictEqual(under(fb, `class_rooms/${RID}/`), []);
+    assert.deepStrictEqual(await listAll(fb, `class/${RID}/`), []);
+    assert.strictEqual(under(fb, `class_rooms/${RID2}/prep/`).length, 4, '다른 반 준비함은 그대로');
+    assert.deepStrictEqual(await listAll(fb, `class/${RID2}/`), [`class/${RID2}/prep/aabcdefabcdefab/p1.webp`]);
+});

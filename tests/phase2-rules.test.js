@@ -151,6 +151,10 @@ async function seed({ seats = { 3: { ver: 1, sid: SA }, 4: { ver: 1, sid: SB } }
     await adminSet(`class_lessons/${L1}/plan/main`, { items: [{ id: 'pa', kind: 'question', qid: 'qa' }], ver: 1, nextPageNo: 1 });
     await adminSet(`class_lessons/${L1}/assets/a1`, { name: '자료', pages: 3, status: 'ready' });
     await adminSet(`class_lessons/${L1}/drafts/qa`, { kind: 'ox', text: '아직 안 띄운 질문' });
+    // 다음 수업 준비함(U-D3-2): 반 아래, 선생님만
+    await adminSet(`class_rooms/${R1}/prep/main`, { items: [{ id: 'pb', kind: 'question', qid: 'qb' }], ver: 1, nextPageNo: 2 });
+    await adminSet(`class_rooms/${R1}/prep/main/assets/a2`, { name: '준비 자료', pages: 2, status: 'ready' });
+    await adminSet(`class_rooms/${R1}/prep/main/drafts/qb`, { kind: 'ox', question: '수업 전 질문' });
     // 다른 반
     await adminSet(`class_rooms/${R2}`, { name: '다른 반', owner: 'uid_t2', seats: 30 });
     await adminSet(`class_rooms/${R2}/access/now`, { liveLid: L2, seats: { 3: { ver: 1, sid: SC } } });
@@ -305,6 +309,33 @@ test('2단계 권한 시험(에뮬레이터)', { skip: skipReason || false, time
             }
             // 같은 학생 토큰으로 수업 문서(step, revealed)와 출제된 투표는 읽힌다: 위 거절이 토큰 잘못이 아님을 확인
             assert.equal(await canRead(denied['진행 중 수업의 학생'], `class_lessons/${L1}`), true);
+        });
+
+        const ROOM_PREP = ['prep/main', 'prep/main/assets/a2', 'prep/main/drafts/qb'].map(x => `class_rooms/${R1}/${x}`);
+        const ROOM_PREP_LISTS = ['prep', 'prep/main/assets', 'prep/main/drafts'].map(x => `class_rooms/${R1}/${x}`);
+        await t.test('다음 수업 준비함(prep/main, assets, drafts): 그 반 선생님만 읽고 학생과 다른 반은 문서도 목록도 막힘, 쓰기는 모두 막힘', async () => {
+            await seed();
+            for (const [who, tok] of [['교사 반 토큰', teacherRoom(R1)], ['교사 수업 토큰', teacherLesson(R1, L1)]]) {
+                for (const p of ROOM_PREP) assert.equal(await canRead(tok, p), true, `${who} ${p}`);
+                for (const p of ROOM_PREP_LISTS) assert.equal(await canRead(tok, p, { list: true }), true, `${who} 목록 ${p}`);
+            }
+            const denied = {
+                '학생 반 토큰': studentRoom(R1, 3, SA, 1),
+                '진행 중 수업의 학생': studentLesson(R1, L1, 3, SA, 1),
+                '다른 반 교사': teacherRoom(R2),
+                '다른 반 학생': studentRoom(R2, 3, SC, 1),
+                '만료된 교사 토큰': token({ cl: 1, role: 'teacher', rid: R1, until: Date.now() - 1000 }, 'cl_t_old'),
+                '클레임 없는 토큰': token({}, 'nobody')
+            };
+            for (const [who, tok] of Object.entries(denied)) {
+                for (const p of ROOM_PREP) assert.equal(await canRead(tok, p), false, `${who} ${p}`);
+                for (const p of ROOM_PREP_LISTS) assert.equal(await canRead(tok, p, { list: true }), false, `${who} 목록 ${p}`);
+            }
+            // 같은 학생 토큰으로 반 문서는 읽힌다: 위 거절이 토큰 잘못이 아님을 확인
+            assert.equal(await canRead(denied['학생 반 토큰'], `class_rooms/${R1}`), true);
+            for (const [who, tok] of [['교사 반 토큰', teacherRoom(R1)], ['교사 수업 토큰', teacherLesson(R1, L1)], ['학생 반 토큰', studentRoom(R1, 3, SA, 1)]]) {
+                for (const p of [...ROOM_PREP, ...ROOM_PREP_LISTS.map(x => x + '/znew')]) assert.equal(await writeDenied(tok, p), true, `${who} 쓰기 ${p}`);
+            }
         });
 
         await t.test('클라이언트 쓰기는 교사와 학생 모두 막힘(만들기, 고치기, 지우기)', async () => {
