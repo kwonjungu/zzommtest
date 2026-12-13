@@ -436,3 +436,21 @@ test('AUD-C L5: 원표 열기와 닫기는 HSET 과 EXPIRE 를 Lua 하나로(따
         void before; void LUA_OPEN; void LUA_CLOSE;
     } finally { t.srv.close(); }
 });
+
+test('활동 결과: 번호별 답과 그린 횟수는 그 반 선생님만, 번호를 넘긴 옛 주인 답은 새 주인에게 붙지 않는다', async () => {
+    const t = await setup();
+    try {
+        const sid = n => `s${String(n).padStart(12, '0')}`;
+        await t.fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: { 3: { ver: 1, sid: sid(3) }, 4: { ver: 1, sid: 'snewowner0001' } } });
+        const pid = await mk(t, { kind: 'choice', question: '고르세요', options: ['가', '나'] });
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 }, 3);
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 }, 4);   // 옛 주인의 sid 로 낸 답
+        const { K } = require('../lib/shared/redis');
+        await t.redis.hset(K.strokes(LID, 'person'), { 'shared/p1#0|n3': 4, [`${sid(3)}/p2#0|n3`]: 2, 'shared/p1#0|T': 9 });
+        assert.deepStrictEqual((await (await t.teacher(`/lessons/${LID}/polls/${pid}/tally`, null, 'GET')).json()).nos, [3]);
+        const a = await (await t.teacher(`/lessons/${LID}/activity`, null, 'GET')).json();
+        assert.deepStrictEqual([a.polls.length, a.polls[0].answers, a.strokes], [1, { 3: 1 }, { 3: 6 }]);
+        assert.strictEqual((await t.teacher(`/lessons/${LID}/activity`, null, 'GET', 't2')).status, 403);
+        assert.strictEqual((await t.student(`/lessons/${LID}/activity`, null, 3, 'GET')).status, 401);
+    } finally { t.srv.close(); }
+});

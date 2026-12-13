@@ -17,7 +17,10 @@ export function mountTeacherQuestion(qbox, { lid, api }) {
   // ---- 지금 질문: 답 모으기, 마감, 결과 공개(교사만 보는 판) ----
   let qpid = '', qoff = null, qtimer = null, poll = null, tally = null, ui = null;
   const picked = new Set();   // 짧은 답에서 공개할 것
+  // 답을 낸 번호를 좌석표(lesson.js)에 알린다
+  const tell = nos => window.dispatchEvent(new CustomEvent('class:answered', { detail: nos || [] }));
   function stopQuestion() {
+    tell([]);
     clearInterval(qtimer); qtimer = null;
     try { qoff?.(); } catch { /* 무시 */ }
     qoff = null; qpid = ''; poll = null; tally = null; ui = null; picked.clear();
@@ -36,7 +39,7 @@ export function mountTeacherQuestion(qbox, { lid, api }) {
   async function loadTally() {
     const pid = qpid;
     if (!pid || poll?.shown) return;
-    try { const t = await api.pollTally(lid, pid); if (pid === qpid) { tally = t; drawQuestion(); } } catch { /* 다음 번에 다시 */ }
+    try { const t = await api.pollTally(lid, pid); if (pid === qpid) { tally = t; drawQuestion(); tell(t.nos); } } catch { /* 다음 번에 다시 */ }
   }
   // 판은 질문마다 한 번만 만들고 바뀐 곳만 고친다(3초마다 단추를 새로 만들면 누르던 것과 초점이 사라진다)
   function buildQuestion() {

@@ -9,7 +9,7 @@ export const MIN_GAP_MS = 10000;     // 서버 분당 6번 상한을 넘지 않�
 
 // ---- 순수 계산: 구독 결과 → 칸마다 상태 ----
 // seats: 학생 칸 수, people: {no: doc}, hands: [{no, at}], nicks: {no: 별명}, teacherPage: 교사가 보는 쪽(없으면 null)
-export function seatStates({ seats, people = {}, hands = [], nicks = {}, teacherPage = null, now = Date.now() }) {
+export function seatStates({ seats, people = {}, hands = [], nicks = {}, answered = null, teacherPage = null, now = Date.now() }) {
   const handOrder = [...hands].sort((a, b) => a.at - b.at).map(h => h.no);
   const out = [];
   for (let no = 1; no <= seats; no++) {
@@ -26,7 +26,7 @@ export function seatStates({ seats, people = {}, hands = [], nicks = {}, teacher
     if (conn === 'online' && teacherPage !== null && Number.isInteger(p.page) && p.page !== teacherPage) alerts.push('다른 쪽');
     const handIdx = handOrder.indexOf(no);
     if (handIdx >= 0) alerts.push(`손 ${handIdx + 1}`);
-    out.push({ no, nick: nicks[no] || nicks[String(no)] || '', conn, alerts, hand: handIdx >= 0 ? handIdx + 1 : 0 });
+    out.push({ no, nick: nicks[no] || nicks[String(no)] || '', conn, alerts, answered: !!answered?.has(no), hand: handIdx >= 0 ? handIdx + 1 : 0 });
   }
   return out;
 }
@@ -48,12 +48,12 @@ const CONN_MARK = { online: '', stale: '끊김', left: '나감', never: '' };
 export function seatsHtml(states) {
   const cells = states.map(s => {
     const alert = s.alerts.length ? `<span class="seat-dot" aria-hidden="true"></span><span class="seat-alert">${esc(s.alerts.join(', '))}</span>` : '';
-    const label = `${s.no}번 ${s.nick ? esc(s.nick) + ' ' : ''}${CONN_LABEL[s.conn]}${s.alerts.length ? ', ' + esc(s.alerts.join(', ')) : ''}`;
+    const label = `${s.no}번 ${s.nick ? esc(s.nick) + ' ' : ''}${CONN_LABEL[s.conn]}${s.answered ? ', 답을 냄' : ''}${s.alerts.length ? ', ' + esc(s.alerts.join(', ')) : ''}`;
     const mark = CONN_MARK[s.conn] ? `<span class="seat-state" aria-hidden="true">${CONN_MARK[s.conn]}</span>` : '';
     return `<button type="button" class="seat seat--${s.conn}${s.alerts.length ? ' seat--alert' : ''}" data-no="${s.no}" aria-label="${label}">`
       + `<span class="seat-no">${s.no}</span>`
       + (s.conn === 'left' || s.conn === 'never' ? '' : `<span class="seat-nick">${esc(s.nick)}</span>`)
-      + mark + alert + `</button>`;
+      + (s.answered ? '<span class="seat-done" aria-hidden="true">✓ 냄</span>' : '') + mark + alert + `</button>`;
   }).join('');
   // 칸은 단추라 목록(list) 역할을 붙이면 항목(listitem)이 없어 잘못된 구조가 된다. 묶음(group)과 이름만 준다.
   return `<div class="seats" role="group" aria-label="좌석표 ${states.length}칸">${cells}</div>`;

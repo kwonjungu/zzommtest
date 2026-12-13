@@ -231,6 +231,7 @@ export const planEdit = (lid, op) => tcall('POST', `${L(lid)}/plan`, op);
 export const step = (lid, stepId, baseVer) => tcall('POST', `${L(lid)}/step`, { stepId, baseVer });
 export const draft = (lid, { kind, text, options }) => tcall('POST', `${L(lid)}/drafts`, { op: 'create', kind, question: text, options });
 export const drafts = lid => tcall('GET', `${L(lid)}/drafts`);
+export const activity = lid => tcall('GET', `${L(lid)}/activity`);
 export const pollTally = (lid, pid) => tcall('GET', `${L(lid)}/polls/${enc(pid)}/tally`);
 export const pollClose = (lid, pid) => tcall('POST', `${L(lid)}/polls/${enc(pid)}/close`, {});
 export const pollReveal = (lid, pid, picks = []) => tcall('POST', `${L(lid)}/polls/${enc(pid)}/reveal`, { picks });

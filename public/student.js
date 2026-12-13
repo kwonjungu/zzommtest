@@ -87,7 +87,7 @@ function nickView(code) {
     h('h1', {}, '별명을 지어요'),
     h('p', {}, '친구들도 봐요. 진짜 이름은 쓰지 않아요.'),
     inp, go,
-    h('p', { class: 'muted entry-fine' }, '선생님은 내 번호와 별명, 들어와 있는지, 손들기, 그린 것을 볼 수 있어요. 함께 그린 것은 친구들도 봐요.')), { kid: true });
+    h('p', { class: 'muted entry-fine' }, '선생님은 내 번호와 별명, 들어와 있는지, 손들기, 그린 것, 질문에 낸 답을 볼 수 있어요. 함께 그린 것은 친구들도 봐요.')), { kid: true });
   inp.focus();
 }
 

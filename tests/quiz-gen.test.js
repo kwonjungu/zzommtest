@@ -269,3 +269,14 @@ test('B 낮음 3: 생성 캐시 색인 class:roomkeys:<rid> 에도 수명이 있
         assert.ok(s.redis.data.get(`class:roomkeys:${RID}`).exp > Date.now() + 365 * 86400000);
     } finally { s.close(); }
 });
+
+test('q2 지침: 난이도 나누기, 학년별 읽기 수준, 자료에 없는 것을 가리키는 문제는 버린다', () => {
+    const G = require('../lib/quiz-gen');
+    const sys = g => G.buildMessages('물은 온도에 따라 얼음, 물, 수증기로 바뀐다.', g, ['mc4', 'ox'], 10)[0].content;
+    assert.match(sys(4), /쉬움 5개, 보통 4개, 도전 1개/); assert.match(sys(4), /3~4학년/); assert.match(sys(1), /1~2학년/); assert.match(sys(6), /5~6학년/);
+    const ev = '물은 온도에 따라 얼음, 물, 수증기로 바뀐다.';
+    const ox = (question, extra = {}) => ({ kind: 'ox', question, choices: null, answer: 'O', pairs: null, explain: '맞아요.', evidence: ev, level: '쉬움', everyday: false, ...extra });
+    const r = G.validateItems([ox('물은 얼음이 될 수 있을까요?'), ox('위 자료에서 물은 무엇이 되나요?'), ox('젖은 빨래가 마르면 물은 수증기가 될까요?', { level: '도전', everyday: true }), ox('물은 수증기가 될까요?', { level: '이상함' })], ev);
+    const items = r.items || r.out || r[0] || r;
+    assert.deepStrictEqual(items.map(x => [x.level, x.everyday]), [['쉬움', false], ['도전', true], ['보통', false]]);
+});

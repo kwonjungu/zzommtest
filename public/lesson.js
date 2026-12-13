@@ -302,7 +302,17 @@ async function mountSeats(el, ctx) {
   const showSid = async sid => { await api.showStudent(lid, sid, drawPage(ctx.lesson)); await api.lessonState(lid, { shownSid: sid }); };
   const hideSid = async () => { await api.hideStudent(lid); await api.lessonState(lid, { shownSid: '' }); };
   const watchBtn = h('button', { class: 'btn-plain watch-btn', type: 'button' }, '학생 풀이 보기');
-  el.prepend(watchBtn);
+  // 활동 결과: 질문에 낸 답과 그린 양
+  let act = null, answered = new Set();
+  const actBtn = h('button', { class: 'btn-plain watch-btn', type: 'button' }, '활동 결과');
+  actBtn.addEventListener('click', async () => {
+    try { const { openActivity } = await import('./activity.js'); act?.close(); act = openActivity({ lid, seats: Number(room.seats) || 0, api, getPeople: () => people, getNicks: () => nicks }); }
+    catch (e) { toast(errText(e)); }
+  });
+  // 지금 질문에 답한 번호(teacher-question.js 가 3초마다 알린다): 좌석에 '냄' 표시
+  const onAnswered = e => { answered = new Set(e.detail || []); draw(); };
+  window.addEventListener('class:answered', onAnswered);
+  el.prepend(h('div', { class: 'watch-row' }, watchBtn, actBtn));
   watchBtn.addEventListener('click', async () => {
     try {
       const { openMonitor } = await import('./monitor.js');
@@ -317,7 +327,7 @@ async function mountSeats(el, ctx) {
     return Object.fromEntries(Object.entries(people).map(([no, d]) => [no, seenAtTurn[no] === d.seenAt ? { ...d, page: null } : d]));
   }
   function draw() {
-    const { summary } = S.renderSeats(grid, { seats: Number(room.seats) || 0, people: current(), hands, nicks, teacherPage: ctx.lesson ? drawPage(ctx.lesson) : null });
+    const { summary } = S.renderSeats(grid, { seats: Number(room.seats) || 0, people: current(), hands, nicks, answered, teacherPage: ctx.lesson ? drawPage(ctx.lesson) : null });
     head.textContent = `접속 ${summary.online}명` + (summary.alerts ? `, 살펴볼 학생 ${summary.alerts}명` : '') + (summary.hands ? `, 손 ${summary.hands}명` : '');
   }
   const denied = (e, kind) => { if (kind === 'other') toast('좌석표 연결이 잠깐 끊겼어요.'); };
@@ -349,7 +359,7 @@ async function mountSeats(el, ctx) {
     menu.showModal();
   });
   draw();
-  return { destroy() { monitor?.close(); clearInterval(tick); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };
+  return { destroy() { monitor?.close(); act?.close(); window.removeEventListener('class:answered', onAnswered); clearInterval(tick); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };
 }
 
 // ---- 학생 아래 막대: 접속 신호와 손들기 ----
