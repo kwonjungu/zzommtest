@@ -94,7 +94,7 @@ app.listen(port, '127.0.0.1', async () => {
     console.log(`dev-fake http://localhost:${port}`);
     const base = `http://127.0.0.1:${port}/api`, H = { 'Content-Type': 'application/json', Authorization: 'Bearer fake-google:t1' };
     try {
-        await fetch(`${base}/teacher/consent`, { method: 'POST', headers: H, body: JSON.stringify({ ver: 1, agree: true, name: '시험 교사' }) });
+        await fetch(`${base}/teacher/consent`, { method: 'POST', headers: H, body: JSON.stringify({ ver: require('../lib/auth').CONSENT_VER, agree: true, name: '시험 교사' }) });
         const r = await (await fetch(`${base}/rooms`, { method: 'POST', headers: H, body: JSON.stringify({ name: '시험 반', seats: 3 }) })).json();
         console.log('seed room', r.room?.rid, 'codes', (r.codes || []).map(c => `${c.no}:${c.code}`).join(' '));
     } catch (e) { console.log('seed failed', e.message); }
