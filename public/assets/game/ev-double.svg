@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- Decorative sparkles -->
+  <path d="M 96 14 L 99 22 L 107 25 L 99 28 L 96 36 L 93 28 L 85 25 L 93 22 Z" fill="#FFD34E" stroke="#3B2594" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 22 86 L 24.5 92.5 L 31 95 L 24.5 97.5 L 22 104 L 19.5 97.5 L 13 95 L 19.5 92.5 Z" fill="#CFE8FF" stroke="#3B2594" stroke-width="2.5" stroke-linejoin="round"/>
+  <circle cx="20" cy="24" r="5" fill="#FFFFFF" stroke="#3B2594" stroke-width="3"/>
+
+  <!-- Back purple star -->
+  <g transform="translate(46 52) rotate(-10)">
+    <path d="M 0 -34 L 9.5 -13.2 L 32.3 -10.5 L 15.4 5 L 20 27.5 L 0 16.2 L -20 27.5 L -15.4 5 L -32.3 -10.5 L -9.5 -13.2 Z" fill="#6D4AE8" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Front yellow star -->
+  <g transform="translate(72 68) rotate(8)">
+    <path d="M 0 -36 L 10.1 -14 L 34.2 -11.1 L 16.3 5.3 L 21.2 29.1 L 0 17.2 L -21.2 29.1 L -16.3 5.3 L -34.2 -11.1 L -10.1 -14 Z" fill="#FFD34E" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+    <!-- Flat inner shine dot -->
+    <circle cx="-6" cy="-6" r="5" fill="#FFFFFF"/>
+  </g>
+</svg>

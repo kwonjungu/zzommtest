@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <!-- Ribbon -->
+  <polygon points="24,8 42,8 50,34 34,34" fill="#2F62E0" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+  <polygon points="72,8 54,8 46,34 62,34" fill="#2F62E0" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+  <rect x="40" y="28" width="16" height="9" rx="4" fill="#F1EDFF" stroke="#3B2594" stroke-width="3"/>
+
+  <!-- Silver medal disc -->
+  <circle cx="48" cy="60" r="28" fill="#E6EAF0" stroke="#3B2594" stroke-width="4"/>
+  <circle cx="48" cy="60" r="21" fill="#C4CBD4" stroke="#3B2594" stroke-width="2.5"/>
+
+  <!-- Two white stars -->
+  <path d="M 38 50.5 L 40.8 56.2 L 47 57.1 L 42.5 61.5 L 43.6 67.7 L 38 64.8 L 32.4 67.7 L 33.5 61.5 L 29 57.1 L 35.2 56.2 Z" fill="#FFFFFF" stroke="#3B2594" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M 58 50.5 L 60.8 56.2 L 67 57.1 L 62.5 61.5 L 63.6 67.7 L 58 64.8 L 52.4 67.7 L 53.5 61.5 L 49 57.1 L 55.2 56.2 Z" fill="#FFFFFF" stroke="#3B2594" stroke-width="2" stroke-linejoin="round"/>
+</svg>

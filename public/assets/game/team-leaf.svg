@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <!-- Flagpole -->
+  <rect x="14" y="16" width="8" height="70" rx="4" fill="#F1EDFF" stroke="#3B2594" stroke-width="3.5"/>
+  <circle cx="18" cy="14" r="6" fill="#FFD34E" stroke="#3B2594" stroke-width="3.5"/>
+
+  <!-- Leaf team green flag -->
+  <path d="M 22 20 C 42 15 62 25 84 20 L 84 62 C 62 67 42 57 22 62 Z" fill="#1F8F61" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- White leaf emblem -->
+  <path d="M 41 52 C 37 38 47 26 67 27 C 68 46 56 56 41 52 Z" fill="#FFFFFF" stroke="#3B2594" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 37 56 Q 48 45 58 35" fill="none" stroke="#3B2594" stroke-width="3" stroke-linecap="round"/>
+</svg>

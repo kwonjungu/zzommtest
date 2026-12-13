@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <!-- Cute oops drop and scratch motion lines -->
+  <path d="M 46 62 C 46 62 35 78 35 86 C 35 92.5 40 97 46 97 C 52 97 57 92.5 57 86 C 57 78 46 62 46 62 Z" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+  <circle cx="43" cy="85" r="2.8" fill="#FFFFFF"/>
+  <path d="M 176 74 L 187 65" fill="none" stroke="#FFD34E" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M 185 88 L 198 84" fill="none" stroke="#FFD34E" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M 162 64 L 168 52" fill="none" stroke="#FFD34E" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Character: Jjumi scratching head with a gentle smile -->
+  <g transform="translate(116 138) rotate(-3) scale(1.06)">
+    <!-- Legs and arms -->
+    <g fill="none" stroke="#3B2594" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M -15 41 L -15 62" stroke-width="12"/>
+      <path d="M 15 41 L 15 62" stroke-width="12"/>
+      <path d="M -46 8 Q -58 19 -52 32" stroke-width="11"/>
+      <path d="M 46 4 Q 68 -8 58 -34 Q 51 -47 34 -44" stroke-width="11"/>
+    </g>
+
+    <!-- Canonical speech-bubble body -->
+    <path d="M 0 -45 C 31 -45 52 -25 52 0 C 52 25 31 45 0 45 C -10 45 -19 43 -27 39 C -35 44 -45 47 -48 44 C -51 41 -48 33 -44 24 C -49 17 -52 9 -52 0 C -52 -25 -31 -45 0 -45 Z" fill="#6D4AE8" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+
+    <!-- Friendly sheepish smile face -->
+    <g>
+      <circle cx="-15" cy="-6" r="5.2" fill="#FFFFFF"/>
+      <circle cx="19" cy="-6" r="5.2" fill="#FFFFFF"/>
+      <path d="M -9 10 Q 1 16 11 7" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+      <circle cx="-28" cy="6" r="5.8" fill="#FFD34E"/>
+      <circle cx="29" cy="6" r="5.8" fill="#FFD34E"/>
+    </g>
+
+    <!-- Canonical yellow pencil tilted slightly from scratching -->
+    <g transform="translate(-4 -51) rotate(-20)">
+      <path d="M -14 -6 L -18 -6 C -21 -6 -22 -3.5 -22 0 C -22 3.5 -21 6 -18 6 L -14 6 Z" fill="#FFFFFF"/>
+      <rect x="-14" y="-6" width="4" height="12" fill="#3B2594"/>
+      <rect x="-10" y="-6" width="21" height="12" fill="#FFD34E"/>
+      <polygon points="11,-6 22,0 11,6" fill="#FFFFFF"/>
+      <polygon points="17.5,-2.5 22,0 17.5,2.5" fill="#3B2594"/>
+      <path d="M -18 -6 L 11 -6 L 22 0 L 11 6 L -18 6 C -21 6 -22 3.5 -22 0 C -22 -3.5 -21 -6 -18 -6 Z" fill="none" stroke="#3B2594" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

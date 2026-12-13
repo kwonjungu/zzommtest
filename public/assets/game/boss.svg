@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 180">
+  <!-- Cute grumpy steam puffs -->
+  <path d="M 196 44 L 210 34" fill="none" stroke="#FFD34E" stroke-width="6" stroke-linecap="round"/>
+  <path d="M 204 54 L 220 50" fill="none" stroke="#FFD34E" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Cute rounded raindrops -->
+  <path d="M 80 138 C 86 147 90 152 90 157 C 90 163 85.5 168 80 168 C 74.5 168 70 163 70 157 C 70 152 74 147 80 138 Z" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M 120 142 C 126 151 130 156 130 161 C 130 167 125.5 172 120 172 C 114.5 172 110 167 110 161 C 110 156 114 151 120 142 Z" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M 160 138 C 166 147 170 152 170 157 C 170 163 165.5 168 160 168 C 154.5 168 150 163 150 157 C 150 152 154 147 160 138 Z" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+
+  <!-- Cloud body -->
+  <path d="M 60 128 L 180 128 C 201 128 212 112 208 93 C 205 79 193 70 179 71 C 181 50 164 34 143 37 C 135 38 129 42 124 47 C 116 26 90 22 75 40 C 70 46 67 54 68 62 C 47 61 32 76 32 96 C 32 115 44 128 60 128 Z" fill="#9AA0A6" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- Flat top cloud highlight -->
+  <path d="M 80 51 C 87 38 105 36 113 48" fill="none" stroke="#F1EDFF" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Cute grumpy face -->
+  <circle cx="96" cy="91" r="7.5" fill="#3B2594"/>
+  <circle cx="93.5" cy="88.5" r="2.6" fill="#FFFFFF"/>
+  <circle cx="144" cy="91" r="7.5" fill="#3B2594"/>
+  <circle cx="141.5" cy="88.5" r="2.6" fill="#FFFFFF"/>
+
+  <!-- Pouty eyebrows -->
+  <path d="M 84 75 L 107 82" fill="none" stroke="#3B2594" stroke-width="5" stroke-linecap="round"/>
+  <path d="M 156 75 L 133 82" fill="none" stroke="#3B2594" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- Yellow cheeks and pouty mouth -->
+  <circle cx="77" cy="103" r="7" fill="#FFD34E"/>
+  <circle cx="163" cy="103" r="7" fill="#FFD34E"/>
+  <path d="M 108 110 Q 120 100 132 110" fill="none" stroke="#3B2594" stroke-width="4.5" stroke-linecap="round"/>
+</svg>
