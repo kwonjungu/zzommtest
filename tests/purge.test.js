@@ -314,11 +314,13 @@ test('M1-F: 하루 넘게 uploading 으로 멈춘 자료는 파일과 문서를 
     set(`class_lessons/${LID_NEW}/assets/astuckstucks1`, { status: 'uploading', at: now() - 2 * DAY });
     set(`class_lessons/${LID_NEW}/assets/areadyready11`, { status: 'ready', at: now() - 2 * DAY });
     set(`class_lessons/${LID_NEW}/assets/afreshfresh11`, { status: 'uploading', at: now() - 3600000 });
+    set(`class_lessons/${LID_NEW}/assets/adroppeddrop1`, { status: 'dropped', at: now() - 3600000 });   // L13: 할당은 이미 돌려줬고 파일만 못 지운 것
+    fb.put(`class/${RID}/${LID_NEW}/adroppeddrop1/p1.webp`, 100, 'image/webp');
     fb.put(`class/${RID}/${LID_NEW}/astuckstucks1/p1.webp`, 100, 'image/webp');
     fb.put(`class/${RID}/${LID_NEW}/areadyready11/p1.webp`, 100, 'image/webp');
     fb.put(`class/${RID}/${LID_NEW}/afreshfresh11/p1.webp`, 100, 'image/webp');
     const out = await createPurge({ fb, redis, now }).run({ budgetMs: 60000 });
-    assert.strictEqual(out.stuckUploads, 1);
+    assert.strictEqual(out.stuckUploads, 2);
     assert.strictEqual(fb.docs.has(`class_lessons/${LID_NEW}/assets/astuckstucks1`), false);
     assert.ok(fb.docs.has(`class_lessons/${LID_NEW}/assets/areadyready11`));
     assert.ok(fb.docs.has(`class_lessons/${LID_NEW}/assets/afreshfresh11`));
