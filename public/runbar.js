@@ -173,8 +173,10 @@ export function mountRunBar({ lid }) {
   let closeUpload = null;
   const sheet = h('dialog', { class: 'sheet' });
   host.append(sheet);
-  sheet.addEventListener('close', () => { try { closeUpload?.(); } catch { /* 이미 정리됨 */ } closeUpload = null; sheet.replaceChildren(); });
-  const closeSheet = () => { if (sheet.open) sheet.close(); };
+  // close 사건은 조금 늦게 온다. 그사이 새 창을 열었으면(sheet.open) 새 내용을 지우지 않는다
+  const tidy = () => { try { closeUpload?.(); } catch { /* 이미 정리됨 */ } closeUpload = null; sheet.replaceChildren(); };
+  sheet.addEventListener('close', () => { if (!sheet.open) tidy(); });
+  const closeSheet = () => { if (sheet.open) { sheet.close(); tidy(); } };
   function openSheet(name, ...kids) {
     closeSheet();
     sheet.replaceChildren(h('div', { class: 'sheet-head' }, h('h2', {}, name), h('button', { class: 'btn-plain', type: 'button', onclick: closeSheet }, '닫기')), ...kids);
