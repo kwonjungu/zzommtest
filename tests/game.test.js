@@ -26,7 +26,7 @@ async function setup({ n = 4, rand } = {}) {
     const fb = createFakeFb({ now: clock.now }), redis = createFakeRedis({ now: clock.now }), seats = {};
     for (let no = 1; no <= n; no++) { seats[no] = { ver: 1, sid: sid(no) }; fb.docs.set(`class_rooms/${RID}/seats/${no}`, { nick: '별명' + no }); }
     fb.docs.set(`class_rooms/${RID}`, { owner: 'u1' }); fb.docs.set(`class_rooms/${RID2}`, { owner: 'u2' });
-    fb.docs.set('class_teachers/u1', { consentVer: 1 }); fb.docs.set('class_teachers/u2', { consentVer: 1 });
+    fb.docs.set('class_teachers/u1', { consentVer: require('../lib/auth').CONSENT_VER }); fb.docs.set('class_teachers/u2', { consentVer: require('../lib/auth').CONSENT_VER });
     fb.docs.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats });
     fb.docs.set(`class_lessons/${LID}`, { rid: RID, status: 'live', openedAt: t, closeAt: t + AUTO_CLOSE_MS });
     const app = express();

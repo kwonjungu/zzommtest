@@ -41,7 +41,7 @@ function mountApi(deps, target = app) {
     const routers = [require('./lib/rooms'), require('./lib/lessons'), require('./lib/strokes'), require('./lib/people'),
         require('./lib/polls'), require('./lib/plan'), require('./lib/materials')];
     if (features.has('tasks')) routers.push(require('./lib/tasks'));
-    if (features.has('quiz')) routers.push(require('./lib/quiz'), require('./lib/quiz-gen'));
+    if (features.has('quiz')) routers.push(require('./lib/quiz'), require('./lib/quiz-gen'), require('./lib/game'));   // 퀴즈 게임도 퀴즈와 함께 켠다
     for (const r of routers) target.use('/api', r.createRouter(deps));
     return target;
 }

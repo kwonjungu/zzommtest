@@ -190,6 +190,7 @@ export function mountRunBar({ lid, room = {} }) {
     openSheet(`「${tabName(view)}」에 추가`, h('div', { class: 'add-grid' },
       row('문서와 그림', openUpload, { ic: 'doc' }), row('질문', () => questionForm({ now: false }), { ic: 'question' }),
       row('퀴즈', openQuiz, { ic: 'question' }),
+      row('퀴즈 게임', openGame, { ic: 'grid' }),
       row('빈 칠판', async () => { const r = await tryEdit({ op: 'add_board', tab: view }); if (r && !lesson?.step) show(r.id); }, { ic: 'board' })));
   }
   function cardMenu(cs, i) {
@@ -274,6 +275,33 @@ export function mountRunBar({ lid, room = {} }) {
     quizNote.replaceChildren(h('p', {}, q.mode === 'live' ? '학생 화면에 다 같이 푸는 퀴즈가 떠 있어요.' : '학생이 각자 퀴즈를 풀고 있어요.'),
       h('div', { class: 'row' }, h('button', { class: 'btn-plain', type: 'button', onclick: openQuiz }, '퀴즈 화면'),
         h('button', { class: 'btn-primary', type: 'button', onclick: async () => { try { await api.lessonState(lid, { quiz: null }); } catch (e) { toast(errText(e)); } } }, '퀴즈 끝내기')));
+  }
+
+  // ---- 퀴즈 게임: 만들어 둔 퀴즈를 골라 반 전체가 실시간 게임으로. 학생 화면은 판 문서를 듣고 저절로 바뀐다 ----
+  async function openGame() {
+    const slot = h('div', { class: 'stack' }, h('p', { class: 'muted' }, '불러오는 중이에요.'));
+    openSheet('퀴즈 게임', slot);
+    sheet.classList.add('sheet--full');   // 교실 TV 에 띄우는 화면이라 가득 채운다
+    let host = null;
+    const start = async (items, title) => {
+      const { mountGameHost } = await import('./game-host.js');
+      if (!slot.isConnected) return;
+      slot.replaceChildren();
+      host = mountGameHost(slot, { lid, api, items, title, onEnd: () => closeSheet() });
+      closeUpload = () => host?.destroy?.();
+    };
+    try {
+      const rid = room.rid || lesson?.rid;
+      const g = await new Promise(res => { let off; api.watchDoc(`class_lessons/${lid}/quiz/game`, d => { res(d); try { off?.(); } catch { /* 무시 */ } }, () => res(null)).then(f => { off = f; }); });
+      if (g && g.status && g.status !== 'ended') return start(null, '');   // 열려 있는 판으로 돌아간다
+      const qs = await new Promise(res => { let off; api.watchQuery(`class_rooms/${rid}/quizzes`, {}, d => { res(d); try { off?.(); } catch { /* 무시 */ } }, () => res([])).then(f => { off = f; }); });
+      const { toGameItems } = await import('./quiz-cards.js');
+      const ok = qs.map(q => ({ q, items: toGameItems(q) })).filter(x => x.items.length >= 3);
+      if (!slot.isConnected) return;
+      slot.replaceChildren(ok.length
+        ? h('div', { class: 'stack' }, h('p', {}, '게임으로 풀 퀴즈를 골라요.'), h('div', { class: 'chips' }, ok.map(({ q, items }) => h('button', { class: 'btn-plain lib-doc', type: 'button', onclick: () => start(items, q.title || '퀴즈') }, `${q.title || '퀴즈'} (${items.length}문제)`))))
+        : h('div', { class: 'stack' }, h('p', {}, '보기가 있는 문제가 3개 넘는 퀴즈가 있어야 게임을 할 수 있어요.'), h('button', { class: 'btn-primary', type: 'button', onclick: () => openQuiz() }, '퀴즈 만들러 가기')));
+    } catch (e) { slot.replaceChildren(h('p', { class: 'muted' }, errText(e))); }
   }
 
   // ---- 질문 ----

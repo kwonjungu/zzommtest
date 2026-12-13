@@ -154,8 +154,8 @@ async function enterLesson(lid) {
     }
   });
   qbox = mountQuestionBox({ lid, sid });
-  const qz = mountQuizBox({ lid, rid: p.rid, sid, no: p.no });
-  const qbDestroy = qbox.destroy; qbox.destroy = () => { qz.destroy(); qbDestroy(); };
+  const qz = mountQuizBox({ lid, rid: p.rid, sid, no: p.no }), gm = mountGameBox({ lid });
+  const qbDestroy = qbox.destroy; qbox.destroy = () => { qz.destroy(); gm.destroy(); qbDestroy(); };
 }
 
 // ================= 초기 앱: 선생님이 띄운 질문에 그 자리에서 답하기(docs/MVP.md) =================
@@ -178,6 +178,33 @@ function mountQuizBox({ lid, rid, sid, no }) {
         const { mountQuizPlay } = await import('./quiz-play.js');
         if (gone || key !== k) return;
         part = mountQuizPlay(box, { lid, rid, sid, no, run: q, api });
+      }, () => close());
+      if (gone) off?.();
+    } catch { /* 수업 화면이 따로 알린다 */ }
+  })();
+  return { destroy() { gone = true; try { off?.(); } catch { /* 무시 */ } close(); box.remove(); } };
+}
+
+// 선생님이 퀴즈 게임을 열면(판 문서 quiz/game) 화면 전체를 게임으로 덮는다. 판이 끝나면 결과를 보다가 걷는다
+function mountGameBox({ lid }) {
+  const host = document.querySelector('.lesson');
+  if (!host) return { destroy() {} };
+  const box = h('section', { class: 'quiz-cover', hidden: true, 'aria-label': '퀴즈 게임' });
+  host.append(box);
+  let off = null, part = null, gone = false, endTimer = 0;
+  const close = () => { clearTimeout(endTimer); try { part?.destroy?.(); } catch { /* 무시 */ } part = null; box.hidden = true; box.replaceChildren(); };
+  (async () => {
+    try {
+      off = await api.watchDoc(`class_lessons/${lid}/quiz/game`, async g => {
+        if (gone) return;
+        if (!g || !g.status) return close();
+        if (g.status === 'ended') { if (part && !endTimer) endTimer = setTimeout(close, 20000); return; }
+        clearTimeout(endTimer); endTimer = 0;
+        if (part) return;
+        box.hidden = false;
+        const { mountGamePlay } = await import('./game-play.js');
+        if (gone || part) return;
+        part = mountGamePlay(box, { lid, api });
       }, () => close());
       if (gone) off?.();
     } catch { /* 수업 화면이 따로 알린다 */ }

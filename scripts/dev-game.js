@@ -25,7 +25,7 @@ const ITEMS = [
 
 const fb = createFakeFb(), redis = createFakeRedis(), seats = {};
 for (let no = 1; no <= N; no++) { seats[no] = { ver: 1, sid: sid(no) }; fb.docs.set(`class_rooms/${RID}/seats/${no}`, { nick: NICKS[no - 1] || '친구' + no }); }
-fb.docs.set(`class_rooms/${RID}`, { owner: 't1' }); fb.docs.set('class_teachers/t1', { consentVer: 1 });
+fb.docs.set(`class_rooms/${RID}`, { owner: 't1' }); fb.docs.set('class_teachers/t1', { consentVer: require('../lib/auth').CONSENT_VER });
 fb.docs.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats });
 fb.docs.set(`class_lessons/${LID}`, { rid: RID, status: 'live', openedAt: Date.now(), closeAt: Date.now() + 3 * 3600000 });
 

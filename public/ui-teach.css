@@ -123,3 +123,4 @@ body.big-view .big-exit { display: inline-flex; }
 .subject-add, .content-more, .act-q { min-height: var(--tap); min-width: var(--tap); }
 .act-table th .act-q { font-weight: var(--w-strong); }
 @media (max-width: 600px) { .lesson .run-bar .btn-plain, .lesson .run-bar .btn-primary { white-space: nowrap; } .run-where { min-width: 0; } }
+.sheet--full { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: 12px 16px; }

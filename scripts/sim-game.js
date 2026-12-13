@@ -17,7 +17,7 @@ async function run(kind, mode, teams) {
     const fb = createFakeFb({ now }), redis = createFakeRedis({ now });
     const seats = {};
     for (let no = 1; no <= N; no++) { seats[no] = { ver: 1, sid: sid(no) }; await fb.set(`class_rooms/${RID}/seats/${no}`, { nick: '학생' + no }); }
-    await fb.set(`class_rooms/${RID}`, { owner: 'u1' }); await fb.set('class_teachers/u1', { consentVer: 1 });
+    await fb.set(`class_rooms/${RID}`, { owner: 'u1' }); await fb.set('class_teachers/u1', { consentVer: require('../lib/auth').CONSENT_VER });
     await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', closeAt: clock.t + 3 * 3600000 });
     await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats });
     const app = express(); app.use('/api', G.createRouter({ fb, redis, auth: createFakeAuth({ fb }), lessonGuard: assertLessonWritable, now }));
