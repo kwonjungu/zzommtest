@@ -41,13 +41,13 @@ export function mountCourseware(el, { rid, room, api, lid = '', onPlay }) {
     const setAi = on => { auto.hidden = !on; hand.classList.toggle('is-main', !on); };   // 서버가 AI 기능을 끈 동안은 직접 만들기만
     aiReady(api, rid).then(setAi);
     root.replaceChildren(h('div', { class: 'zq zq-home' }, t,
-      h('div', { class: 'zq-start' }, auto, hand),
-      h('div', { class: 'zq-steps', 'aria-hidden': 'true' }, ['만들기', '내주기', '결과'].map((s, i) => h('span', {}, h('i', {}, i + 1), s))), list));
+      h('div', { class: 'zq-start' }, auto, hand), list));
     home.list = list; focusTo(t); drawList();
   }
   const bigBtn = (name, sub, pic, fn, cls = '') => h('button', { type: 'button', class: 'zq-bigbtn ' + cls, onclick: fn }, h('span', { 'aria-hidden': 'true', html: pic }), h('span', {}, h('b', {}, name), h('small', {}, sub)));
   function drawList(bad) {
     const list = home.list; if (!list) return;
+    list.parentNode?.classList.toggle('has-packs', !!quizzes?.length);   // 퀴즈가 있으면 만들기 단추를 낮추고 목록에 자리를 준다
     if (bad) return list.replaceChildren(h('li', { class: 'zq-empty' }, theme('oops'), h('p', {}, '퀴즈를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')));
     if (!quizzes) return list.replaceChildren(h('li', { class: 'zq-hint' }, '불러오는 중…'));
     if (!quizzes.length) return list.replaceChildren(h('li', { class: 'zq-empty' }, theme('empty'), h('p', {}, '첫 퀴즈를 만들어 보세요.')));
@@ -57,17 +57,21 @@ export function mountCourseware(el, { rid, room, api, lid = '', onPlay }) {
     io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io?.unobserve(e.target); follow(e.target); } });
     for (const li of list.children) io.observe(li);
   }
-  // 꾸러미 한 줄: 만들기 | 내주기 | 결과. 지금 할 일 하나만 색 단추
+  // 꾸러미 한 줄: 왼쪽은 이름과 지금 상태, 오른쪽은 할 일. 지금 할 일 하나만 색 단추이고 늘 맨 끝에 있다
   function fill(li, z) {
     const run = runs.get(z.id), st = stageOf(z, run), rate = run && rates.get(run.runId), left = (z.items || []).filter(i => i.checked !== true).length;
     const only = (z.items || []).length > 0 && z.items.every(i => i.type === 'pair');
     // 화면의 채운 단추는 '자동으로 만들기' 하나. 꾸러미의 지금 할 일은 테두리 단추로(D5)
     const b = (text, fn, main) => h('button', { type: 'button', class: (main ? 'btn-ghost' : 'btn-plain') + ' zq-big', onclick: fn }, text);
+    const edit = b(left ? '확인하기' : '고치기', () => make({ qid: z.id }), st === 'check');
+    const give1 = !left && (st === 'open' ? b('이어서 하기', () => give(z.id, run.runId), true) : b(run ? '다시 내주기' : '내주기', () => give(z.id), st === 'give'));
+    const see = run && b('결과 보기', () => results(z.id, run.runId, run.status === 'open'), st === 'done');
+    const now = left ? '확인하면 낼 수 있어요' : run === undefined ? '' : st === 'open' ? '지금 내주는 중' : run ? `${day(run.createdAt)}에 냄` : only ? '낱말 카드' : '아직 내지 않았어요';
     li.replaceChildren(
-      h('div', { class: 'zq-seg1' }, h('b', { class: 'zq-pack-name' }, z.title), h('div', { class: 'zq-row' }, h('span', { class: 'zq-hint' }, countText(z.items || [])), left > 0 && h('span', { class: 'zq-chip' }, `확인 필요 ${left}`), b(left ? '확인하기' : '고치기', () => make({ qid: z.id }), st === 'check'))),
-      h('div', { class: 'zq-seg2' }, h('span', { class: 'zq-hint' }, run === undefined ? '' : run ? `마지막으로 낸 날 ${day(run.createdAt)}` : only ? '낱말 카드' : '아직 내지 않았어요'),
-        left ? h('span', { class: 'zq-hint' }, '확인하면 낼 수 있어요') : st === 'open' ? b('이어서 하기', () => give(z.id, run.runId), true) : b(run ? '다시 내주기' : '내주기', () => give(z.id), st === 'give')),
-      h('div', { class: 'zq-seg3' }, run ? [h('p', { class: 'zq-rate' }, rate == null ? h('span', { class: 'zq-hint' }, rates.has(run.runId) ? '낸 답이 없어요' : '') : [h('span', { class: 'zq-hint' }, '반 정답률 '), h('b', {}, `${rate}%`)]), b('결과 보기', () => results(z.id, run.runId, run.status === 'open'), st === 'done')] : h('span', { class: 'zq-hint' }, only ? '' : '내주면 여기에 보여요')));
+      h('div', { class: 'zq-pack-info' }, h('b', { class: 'zq-pack-name' }, z.title),
+        h('p', { class: 'zq-pack-now' }, h('span', {}, countText(z.items || [])), left > 0 && h('span', { class: 'zq-chip' }, `확인 필요 ${left}`), now && h('span', {}, now),
+          run && h('span', { class: 'zq-rate' }, rates.has(run.runId) ? rateText(rate) : ''))),
+      h('div', { class: 'zq-pack-do' }, st === 'check' ? [see, edit] : st === 'open' ? [edit, see, give1] : [edit, give1, see]));
   }
   function follow(li) {
     const id = li.dataset.q, path = `class_rooms/${rid}/quizzes/${id}/runs`;
@@ -91,7 +95,7 @@ export function mountCourseware(el, { rid, room, api, lid = '', onPlay }) {
         .then(f => { off = f; if (stop || once || at !== rev) f?.(); else offSt = f; }).catch(() => {});
     }, () => {}).then(f => { if (stop) f?.(); else offRun = f; }).catch(() => {});
   }
-  const rateText = r => r == null ? [h('span', { class: 'zq-hint' }, '낸 답이 없어요')] : [h('span', { class: 'zq-hint' }, '반 정답률 '), h('b', {}, `${r}%`)];
+  const rateText = r => r == null ? ['낸 답이 없어요'] : ['반 정답률 ', h('b', {}, `${r}%`)];
 
   root.append(h('p', { class: 'zq-hint zq' }, '퀴즈를 여는 중…'));
   (async () => {

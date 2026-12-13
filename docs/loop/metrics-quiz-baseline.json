@@ -1,5 +1,5 @@
 {
- "at": "2026-12-13 14:53",
+ "at": "2026-12-13 15:11",
  "screens": {
   "퀴즈 홈 처음@phone": {
    "overflow": 0,
@@ -38,173 +38,133 @@
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 24,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 보기@tablet": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 6,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 24,
-   "list": [
-    "작음 보기 1",
-    "작음 보기 2",
-    "작음 보기 3",
-    "작음 보기 4",
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 보기@laptop": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 24,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 OX@phone": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 18,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 OX@tablet": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 18,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 OX@laptop": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 18,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 짧은답@phone": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 17,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 짧은답@tablet": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 17,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 짧은답@laptop": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 17,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 낱말@phone": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 18,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 낱말@tablet": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 18,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "만들기 낱말@laptop": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 18,
-   "list": [
-    "작음 복사",
-    "작음 빼기"
-   ]
+   "list": []
   },
   "자동 만들기@phone": {
    "overflow": 0,
@@ -243,46 +203,34 @@
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 3,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 12,
-   "list": [
-    "작음 1번 빼기",
-    "작음 2번 빼기",
-    "작음 3번 빼기"
-   ]
+   "list": []
   },
   "문제 확인@tablet": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 3,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 12,
-   "list": [
-    "작음 1번 빼기",
-    "작음 2번 빼기",
-    "작음 3번 빼기"
-   ]
+   "list": []
   },
   "문제 확인@laptop": {
    "overflow": 0,
    "clipped": 0,
    "cut": 0,
-   "smallTargets": 3,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 12,
-   "list": [
-    "작음 1번 빼기",
-    "작음 2번 빼기",
-    "작음 3번 빼기"
-   ]
+   "list": []
   },
   "퀴즈 홈 목록@phone": {
    "overflow": 0,
@@ -358,7 +306,7 @@
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
-   "buttons": 2,
+   "buttons": 5,
    "list": []
   },
   "낱말 카드@tablet": {
@@ -369,7 +317,7 @@
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
-   "buttons": 2,
+   "buttons": 5,
    "list": []
   },
   "낱말 카드@laptop": {
@@ -380,7 +328,7 @@
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
-   "buttons": 2,
+   "buttons": 5,
    "list": []
   },
   "시간 고르기@phone": {
@@ -450,17 +398,15 @@
    "list": []
   },
   "실시간 문제@phone": {
-   "overflow": 17,
-   "clipped": 1,
+   "overflow": 0,
+   "clipped": 0,
    "cut": 0,
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 2,
-   "list": [
-    "가림 그만하기"
-   ]
+   "list": []
   },
   "실시간 문제@tablet": {
    "overflow": 0,
@@ -518,17 +464,15 @@
    "list": []
   },
   "정답 공개@phone": {
-   "overflow": 17,
-   "clipped": 1,
+   "overflow": 0,
+   "clipped": 0,
    "cut": 0,
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
    "buttons": 4,
-   "list": [
-    "가림 그만하기"
-   ]
+   "list": []
   },
   "정답 공개@tablet": {
    "overflow": 0,
@@ -725,7 +669,7 @@
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
-   "buttons": 8,
+   "buttons": 9,
    "list": []
   },
   "학생별 결과@tablet": {
@@ -736,7 +680,7 @@
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
-   "buttons": 8,
+   "buttons": 9,
    "list": []
   },
   "학생별 결과@laptop": {
@@ -747,7 +691,7 @@
    "smallText": 0,
    "extraPrimary": 0,
    "leaks": 0,
-   "buttons": 8,
+   "buttons": 9,
    "list": []
   },
   "퀴즈 홈 낸 뒤@phone": {
@@ -790,8 +734,8 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
-   "buttons": 9,
+   "leaks": 0,
+   "buttons": 6,
    "list": []
   },
   "결과@tablet": {
@@ -801,8 +745,8 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
-   "buttons": 9,
+   "leaks": 0,
+   "buttons": 6,
    "list": []
   },
   "결과@laptop": {
@@ -812,8 +756,8 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
-   "buttons": 9,
+   "leaks": 0,
+   "buttons": 6,
    "list": []
   },
   "마감 고르기@phone": {
@@ -1021,8 +965,8 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
-   "buttons": 9,
+   "leaks": 0,
+   "buttons": 6,
    "list": []
   },
   "각자 풀기 결과@tablet": {
@@ -1032,8 +976,8 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
-   "buttons": 9,
+   "leaks": 0,
+   "buttons": 6,
    "list": []
   },
   "각자 풀기 결과@laptop": {
@@ -1043,8 +987,8 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
-   "buttons": 9,
+   "leaks": 0,
+   "buttons": 6,
    "list": []
   },
   "게임 고르기@phone": {
@@ -1186,7 +1130,7 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
+   "leaks": 0,
    "buttons": 4,
    "list": []
   },
@@ -1197,7 +1141,7 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
+   "leaks": 0,
    "buttons": 4,
    "list": []
   },
@@ -1208,7 +1152,7 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
+   "leaks": 0,
    "buttons": 4,
    "list": []
   },
@@ -1219,7 +1163,7 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
+   "leaks": 0,
    "buttons": 2,
    "list": []
   },
@@ -1230,7 +1174,7 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
+   "leaks": 0,
    "buttons": 2,
    "list": []
   },
@@ -1241,7 +1185,7 @@
    "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
-   "leaks": 1,
+   "leaks": 0,
    "buttons": 2,
    "list": []
   },
@@ -1544,29 +1488,27 @@
   }
  },
  "steps": {
-  "수업 열고 학생 셋 들어오기": 3.54,
-  "퀴즈 만들기": 24.37,
-  "다 같이 풀기": 48.36,
-  "각자 풀기": 23.67,
-  "땅따먹기": 29.27,
-  "방울배": 25.28,
-  "땅따먹기 팀전": 32.62
+  "수업 열고 학생 셋 들어오기": 3.66,
+  "퀴즈 만들기": 23.93,
+  "다 같이 풀기": 48.43,
+  "각자 풀기": 23.05,
+  "땅따먹기": 31.2,
+  "방울배": 27.18,
+  "땅따먹기 팀전": 34.04
  },
- "errors": [
-  "선생님: tabs?.append is not a function"
- ],
+ "errors": [],
  "api": {
-  "calls": 172
+  "calls": 177
  },
  "totals": {
-  "overflow": 34,
-  "clipped": 2,
+  "overflow": 0,
+  "clipped": 0,
   "cut": 0,
-  "smallTargets": 37,
+  "smallTargets": 0,
   "smallText": 0,
   "extraPrimary": 0,
-  "leaks": 12,
-  "buttons": 789
+  "leaks": 0,
+  "buttons": 783
  },
- "score": 0
+ "score": 100.0
 }

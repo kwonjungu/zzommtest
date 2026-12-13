@@ -140,3 +140,17 @@ test('실시간 집계 배열은 객관식 보기와 O, X 순서대로 보여 �
     assert.deepStrictEqual(distRows(MC, 1, [0, 3, 2]).map(r => r.n), [0, 3, 2]);
     assert.deepStrictEqual(distRows(OX, 'O', [0, 4]).map(r => [r.key, r.n, r.right]), [['O', 0, true], ['X', 4, false]]);
 });
+test('순위는 뒤쪽 두 명을 늘 뺀다: 작은 반에서 꼴찌가 드러나지 않는다', async () => {
+    const { topFive } = await load('quiz-host.js');
+    const st = n => Array.from({ length: n }, (_, i) => ({ no: i + 1, score: 100 - i }));
+    assert.deepStrictEqual([1, 2, 3, 4, 9, 30].map(n => topFive(st(n), {}, []).length), [1, 1, 1, 2, 5, 5]);
+    assert.strictEqual(topFive(null, {}, [{ nick: '가', score: 9 }, { nick: '나', score: 5 }]).length, 2, '서버가 준 순위는 그대로');
+});
+test('결과 첫 화면에 쓰는 문제별 줄: 많이 틀린 것부터, 별명이 없다', async () => {
+    const { itemLines } = await load('quiz-results.js');
+    const run = { mode: 'self', count: 4, voided: [3] }, a = ok => ({ a: 'O', ok });
+    const st = [{ no: 1, answers: { 0: a(true), 1: a(false), 3: a(false) } }, { no: 2, answers: { 0: a(true), 1: a(true), 3: a(false) } }];
+    const rows = itemLines(run, st, [{ q: 'ㄱ' }, { q: 'ㄴ' }, { q: 'ㄷ' }, { q: 'ㄹ' }]);
+    assert.deepStrictEqual(rows.map(r => [r.idx, r.rate, r.out]), [[1, 50, false], [0, 100, false], [2, null, false], [3, 0, true]]);
+    assert.deepStrictEqual(Object.keys(rows[0]).sort(), ['hard', 'idx', 'n', 'ok', 'out', 'q', 'rate']); assert.ok(rows[0].hard && !rows[1].hard);
+});
