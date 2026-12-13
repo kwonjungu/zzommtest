@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <!-- Decorative sparkles and wave lines -->
+  <path d="M 42 54 L 45 62 L 53 65 L 45 68 L 42 76 L 39 68 L 31 65 L 39 62 Z" fill="#FFD34E"/>
+  <circle cx="58" cy="48" r="3.5" fill="#6D4AE8"/>
+  <path d="M 197 92 Q 205 102 200 114" fill="none" stroke="#FFD34E" stroke-width="4" stroke-linecap="round"/>
+  <path d="M 207 95 Q 214 104 209 115" fill="none" stroke="#FFD34E" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Character: Jjumi waving -->
+  <g transform="translate(114 136) scale(1.1)">
+    <!-- Legs and arms -->
+    <g fill="none" stroke="#3B2594" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M -15 41 L -15 62" stroke-width="12"/>
+      <path d="M 15 41 L 15 62" stroke-width="12"/>
+      <path d="M -47 6 Q -60 16 -55 28" stroke-width="11"/>
+      <path d="M 47 2 Q 64 -10 68 -30" stroke-width="11"/>
+    </g>
+
+    <!-- Speech-bubble body -->
+    <path d="M 0 -45 C 31 -45 52 -25 52 0 C 52 25 31 45 0 45 C -10 45 -19 43 -27 39 C -35 44 -45 47 -48 44 C -51 41 -48 33 -44 24 C -49 17 -52 9 -52 0 C -52 -25 -31 -45 0 -45 Z" fill="#6D4AE8"/>
+
+    <!-- Canonical face -->
+    <g>
+      <circle cx="-17" cy="-4" r="5.2" fill="#FFFFFF"/>
+      <circle cx="17" cy="-4" r="5.2" fill="#FFFFFF"/>
+      <path d="M -8 7 Q 0 15 8 7" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="-29" cy="6" r="5.5" fill="#FFD34E"/>
+      <circle cx="29" cy="6" r="5.5" fill="#FFD34E"/>
+    </g>
+
+    <!-- Canonical yellow pencil -->
+    <g transform="translate(2 -50) rotate(-12)">
+      <path d="M -14 -6 L -18 -6 C -21 -6 -22 -3.5 -22 0 C -22 3.5 -21 6 -18 6 L -14 6 Z" fill="#FFFFFF"/>
+      <rect x="-14" y="-6" width="4" height="12" fill="#3B2594"/>
+      <rect x="-10" y="-6" width="21" height="12" fill="#FFD34E"/>
+      <polygon points="11,-6 22,0 11,6" fill="#FFFFFF"/>
+      <polygon points="17.5,-2.5 22,0 17.5,2.5" fill="#3B2594"/>
+      <path d="M -18 -6 L 11 -6 L 22 0 L 11 6 L -18 6 C -21 6 -22 3.5 -22 0 C -22 -3.5 -21 -6 -18 -6 Z" fill="none" stroke="#3B2594" stroke-width="2.5" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+  <defs>
+    <clipPath id="card-boat-clip">
+      <rect x="6" y="6" width="308" height="188" rx="22"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#card-boat-clip)">
+    <!-- Flat layered sky and sea bands -->
+    <rect x="0" y="0" width="320" height="62" fill="#6D4AE8"/>
+    <rect x="0" y="62" width="320" height="52" fill="#9E87F3"/>
+    <rect x="0" y="114" width="320" height="52" fill="#CFE8FF"/>
+    <rect x="0" y="166" width="320" height="34" fill="#89C4F7"/>
+
+    <!-- Sea waves -->
+    <path d="M 20 182 Q 36 174 52 182 Q 68 190 84 182" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M 218 184 Q 236 176 254 184 Q 272 192 290 184" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/>
+
+    <!-- Stars in night sky -->
+    <path d="M 46 28 L 48.5 34 L 54.5 36.5 L 48.5 39 L 46 45 L 43.5 39 L 37.5 36.5 L 43.5 34 Z" fill="#FFD34E"/>
+    <path d="M 214 22 L 216 27 L 221 29 L 216 31 L 214 36 L 212 31 L 207 29 L 212 27 Z" fill="#FFD34E"/>
+    <circle cx="24" cy="54" r="3" fill="#F1EDFF"/>
+
+    <!-- Smiling full moon -->
+    <circle cx="264" cy="50" r="24" fill="#FFD34E" stroke="#3B2594" stroke-width="3.5"/>
+    <circle cx="256" cy="47" r="3" fill="#3B2594"/>
+    <circle cx="272" cy="47" r="3" fill="#3B2594"/>
+    <path d="M 258 56 Q 264 62 270 56" fill="none" stroke="#3B2594" stroke-width="3" stroke-linecap="round"/>
+
+    <!-- Bubble strings tied to boat -->
+    <path d="M 102 70 L 106 126" fill="none" stroke="#3B2594" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M 140 62 L 138 124" fill="none" stroke="#3B2594" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M 180 72 L 168 126" fill="none" stroke="#3B2594" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M 74 96 L 94 128" fill="none" stroke="#3B2594" stroke-width="2.8" stroke-linecap="round"/>
+
+    <!-- Soap bubbles lifting the boat -->
+    <circle cx="100" cy="52" r="19" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5"/>
+    <circle cx="93" cy="45" r="4.5" fill="#FFFFFF"/>
+
+    <circle cx="142" cy="40" r="22" fill="#F1EDFF" stroke="#3B2594" stroke-width="3.5"/>
+    <circle cx="134" cy="32" r="5" fill="#FFFFFF"/>
+
+    <circle cx="182" cy="56" r="17" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5"/>
+    <circle cx="176" cy="50" r="4" fill="#FFFFFF"/>
+
+    <circle cx="72" cy="84" r="12" fill="#F1EDFF" stroke="#3B2594" stroke-width="3"/>
+    <circle cx="68" cy="80" r="3" fill="#FFFFFF"/>
+
+    <!-- Canonical Jjumi riding in the boat -->
+    <g transform="translate(138 116) scale(0.46)">
+      <!-- Arms -->
+      <g fill="none" stroke="#3B2594" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M -47 6 Q -60 16 -55 28" stroke-width="11"/>
+        <path d="M 47 2 Q 64 -10 68 -30" stroke-width="11"/>
+      </g>
+      <!-- Speech-bubble body -->
+      <path d="M 0 -45 C 31 -45 52 -25 52 0 C 52 25 31 45 0 45 C -10 45 -19 43 -27 39 C -35 44 -45 47 -48 44 C -51 41 -48 33 -44 24 C -49 17 -52 9 -52 0 C -52 -25 -31 -45 0 -45 Z" fill="#6D4AE8" stroke="#3B2594" stroke-width="5"/>
+      <!-- Canonical face -->
+      <circle cx="-17" cy="-4" r="5.2" fill="#FFFFFF"/>
+      <circle cx="17" cy="-4" r="5.2" fill="#FFFFFF"/>
+      <path d="M -8 7 Q 0 15 8 7" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="-29" cy="6" r="5.5" fill="#FFD34E"/>
+      <circle cx="29" cy="6" r="5.5" fill="#FFD34E"/>
+      <!-- Canonical yellow pencil -->
+      <g transform="translate(2 -50) rotate(-12)">
+        <path d="M -14 -6 L -18 -6 C -21 -6 -22 -3.5 -22 0 C -22 3.5 -21 6 -18 6 L -14 6 Z" fill="#FFFFFF"/>
+        <rect x="-14" y="-6" width="4" height="12" fill="#3B2594"/>
+        <rect x="-10" y="-6" width="21" height="12" fill="#FFD34E"/>
+        <polygon points="11,-6 22,0 11,6" fill="#FFFFFF"/>
+        <polygon points="17.5,-2.5 22,0 17.5,2.5" fill="#3B2594"/>
+        <path d="M -18 -6 L 11 -6 L 22 0 L 11 6 L -18 6 C -21 6 -22 3.5 -22 0 C -22 -3.5 -21 -6 -18 -6 Z" fill="none" stroke="#3B2594" stroke-width="2.5" stroke-linejoin="round"/>
+      </g>
+    </g>
+
+    <!-- Wooden boat hull -->
+    <path d="M 86 130 L 190 130 C 184 154 168 164 138 164 C 108 164 92 154 86 130 Z" fill="#D99B58" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+    <rect x="82" y="124" width="112" height="10" rx="5" fill="#FBF1D6" stroke="#3B2594" stroke-width="3.5"/>
+  </g>
+
+  <!-- Outer card frame -->
+  <rect x="6" y="6" width="308" height="188" rx="22" fill="none" stroke="#3B2594" stroke-width="4"/>
+</svg>

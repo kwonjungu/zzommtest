@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <!-- Celebration confetti -->
+  <path d="M 44 50 L 47 58 L 55 61 L 47 64 L 44 72 L 41 64 L 33 61 L 41 58 Z" fill="#FFD34E"/>
+  <path d="M 196 54 L 199 62 L 207 65 L 199 68 L 196 76 L 193 68 L 185 65 L 193 62 Z" fill="#FFD34E"/>
+  <rect x="68" y="34" width="12" height="6" rx="3" fill="#6D4AE8" transform="rotate(-28 74 37)"/>
+  <rect x="160" y="36" width="12" height="6" rx="3" fill="#FFD34E" transform="rotate(25 166 39)"/>
+  <circle cx="120" cy="30" r="4.5" fill="#FFD34E"/>
+  <circle cx="32" cy="108" r="4" fill="#6D4AE8"/>
+  <circle cx="208" cy="106" r="4" fill="#6D4AE8"/>
+  <circle cx="184" cy="32" r="3" fill="#3B2594"/>
+  <circle cx="56" cy="32" r="3" fill="#3B2594"/>
+
+  <!-- Character: Jjumi cheering with both arms raised -->
+  <g transform="translate(120 138) scale(1.1)">
+    <!-- Happy legs and raised arms -->
+    <g fill="none" stroke="#3B2594" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M -15 41 Q -20 53 -26 60" stroke-width="12"/>
+      <path d="M 15 41 Q 20 53 26 60" stroke-width="12"/>
+      <path d="M -45 -4 Q -62 -20 -64 -42" stroke-width="11"/>
+      <path d="M 45 -4 Q 62 -20 64 -42" stroke-width="11"/>
+    </g>
+
+    <!-- Speech-bubble body -->
+    <path d="M 0 -45 C 31 -45 52 -25 52 0 C 52 25 31 45 0 45 C -10 45 -19 43 -27 39 C -35 44 -45 47 -48 44 C -51 41 -48 33 -44 24 C -49 17 -52 9 -52 0 C -52 -25 -31 -45 0 -45 Z" fill="#6D4AE8"/>
+
+    <!-- Canonical face -->
+    <g>
+      <circle cx="-17" cy="-4" r="5.2" fill="#FFFFFF"/>
+      <circle cx="17" cy="-4" r="5.2" fill="#FFFFFF"/>
+      <path d="M -8 7 Q 0 15 8 7" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="-29" cy="6" r="5.5" fill="#FFD34E"/>
+      <circle cx="29" cy="6" r="5.5" fill="#FFD34E"/>
+    </g>
+
+    <!-- Canonical yellow pencil -->
+    <g transform="translate(2 -50) rotate(-12)">
+      <path d="M -14 -6 L -18 -6 C -21 -6 -22 -3.5 -22 0 C -22 3.5 -21 6 -18 6 L -14 6 Z" fill="#FFFFFF"/>
+      <rect x="-14" y="-6" width="4" height="12" fill="#3B2594"/>
+      <rect x="-10" y="-6" width="21" height="12" fill="#FFD34E"/>
+      <polygon points="11,-6 22,0 11,6" fill="#FFFFFF"/>
+      <polygon points="17.5,-2.5 22,0 17.5,2.5" fill="#3B2594"/>
+      <path d="M -18 -6 L 11 -6 L 22 0 L 11 6 L -18 6 C -21 6 -22 3.5 -22 0 C -22 -3.5 -21 -6 -18 -6 Z" fill="none" stroke="#3B2594" stroke-width="2.5" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

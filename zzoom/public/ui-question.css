@@ -1,0 +1,95 @@
+/* 화면 묶음: question (style.css 다음에 읽힌다). 질문 만들기(qf-), 답 모으기(qt-), 학생 답하기(poll-), 문서 올리기(mu-) */
+
+/* ===== 질문 만들기(선생님) ===== */
+.qf { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }
+.qf-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.qf-name { flex: none; width: 124px; font-size: var(--fs-small); font-weight: var(--w-strong); }
+.qf-text { flex: 1 1 260px; }
+.qf .poll-input { width: 100%; min-height: 48px; font-size: var(--fs-body); }
+.qf .field-error { margin: var(--sp-1) 0 0; }
+.qf-quick, .qf-kind { background: var(--white); border: 1px solid var(--blue); color: var(--blue); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-4); min-height: 48px; }
+.qf-sub { font-size: var(--fs-small); color: var(--ink-80); }
+.qf-kind { border-color: var(--hair); color: var(--ink); }
+.qf-kind[aria-pressed="true"] { border: 2px solid var(--ink); font-weight: var(--w-strong); }
+.qf-kind[aria-pressed="true"]::before { content: "✓"; }
+.qf-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); align-items: start; padding-left: 132px; }
+.qf-opts > .btn-plain { min-height: 48px; }
+.qf-end { position: sticky; bottom: calc(-1 * var(--sp-4)); padding: var(--sp-2) 0 var(--sp-2) 132px; margin-bottom: calc(-1 * var(--sp-2)); background: var(--white); }
+.qf-end .btn-primary { min-width: 160px; min-height: 48px; }
+@media (max-width: 640px) {
+  .qf-name { width: 100%; }
+  .qf-opts { grid-template-columns: 1fr 1fr; padding-left: 0; }
+  .qf-end { padding-left: 0; }
+  .qf-end .btn-primary { width: 100%; }
+}
+
+/* ===== 답 모으기(선생님): 한 줄로 낮게. 답한 수와 주 단추가 먼저 ===== */
+.run-panel.run-question { padding: var(--sp-2) var(--sp-4); }
+.qt-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.qt-title { flex: 1 1 300px; min-width: 0; overflow-wrap: anywhere; }
+.qt-count { font-size: var(--fs-h2); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.qt-hint { margin: var(--sp-1) 0 0; font-size: var(--fs-small); color: var(--ink-80); }
+.run-question .run-picks { margin: var(--sp-2) 0; }
+.run-question .run-picks .check { min-height: var(--tap); padding: var(--sp-2) var(--sp-3); align-items: center; }
+.run-question .run-picks .check span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.run-question .run-tally { margin: var(--sp-2) 0; }
+.run-question .poll-result ul:not(.poll-anslist) { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-2) var(--sp-4); }
+.run-question .poll-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--sp-2); align-items: end; align-content: end; font-size: var(--fs-small); }
+.run-question .poll-bar .poll-opt { overflow-wrap: anywhere; }
+.run-question .poll-bar .poll-track { grid-row: 2; grid-column: 1 / -1; }
+
+/* ===== 학생 답하기: 문제와 큰 보기만 ===== */
+/* '선생님이 질문했어요'는 화면 읽기 프로그램에만 들린다(문제가 곧 제목) */
+.question-box > .big-note { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.question-box .poll-q { font-size: var(--fs-h2); overflow-wrap: anywhere; }
+.question-box .poll-choices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--sp-3); }
+.question-box .poll-choice { min-height: 64px; font-size: 22px; justify-content: flex-start; overflow-wrap: anywhere; border-color: var(--blue); }
+.question-box .poll-choices--ox { grid-template-columns: 1fr 1fr; }
+.question-box .poll-choices--tiny { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
+.question-box .poll-choices--ox .poll-choice, .question-box .poll-choices--tiny .poll-choice { justify-content: center; font-weight: var(--w-strong); }
+.question-box .poll-choices--ox .poll-choice { min-height: 120px; font-size: 56px; line-height: 1; }
+.question-box .poll-choices--tiny .poll-choice { min-height: 72px; font-size: 28px; }
+.question-box .poll-choice.is-picked { border-color: var(--ink); opacity: 1; }
+.question-box .poll-short { gap: var(--sp-3); }
+.question-box .poll-input { width: 100%; min-height: 64px; font-size: 22px; }
+.question-box .poll-send { flex: 1 1 120px; min-height: 64px; }
+.question-box .poll-note, .question-box .poll-err, .question-box .poll-my { margin: 0; }
+.question-box .poll-total { font-size: var(--fs-kid); margin: 0; }
+.poll-my { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: baseline; padding: var(--sp-3) var(--sp-4); border: 2px solid var(--ink); border-radius: var(--r-lg); font-size: var(--fs-kid); }
+.poll-my b { font-size: var(--fs-h2); overflow-wrap: anywhere; }
+.poll-mine { display: inline-block; font-weight: var(--w-strong); white-space: nowrap; border: 1px solid var(--ink); border-radius: var(--r-pill); padding: 0 var(--sp-2); }
+@media (max-width: 640px) {
+  .question-box .poll-bar { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); }
+  .question-box .poll-track { grid-row: 2; grid-column: 1 / -1; }
+}
+
+/* ===== 문서 올리기: 고르기, 확인, 올리기 ===== */
+/* 같은 안내가 올리기 화면 안에 있어 판 위의 긴 글은 감춘다 */
+.run-panel[data-kind="upload"] > p.small { display: none; }
+.run-panel:has(.mu:not([data-step="1"])) .lib { display: none; }
+.mu-steps { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); font-size: var(--fs-small); color: var(--ink-80); }
+.mu-steps li { display: flex; align-items: center; gap: var(--sp-2); }
+.mu-no { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--ink-48); border-radius: var(--r-pill); }
+.mu-steps [aria-current] { color: var(--ink); font-weight: var(--w-strong); font-size: var(--fs-body); }
+.mu-steps [aria-current] .mu-no { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.mu-drop { padding: var(--sp-5) var(--sp-4); font-weight: var(--w-body); }
+.mu-drop .btn { min-width: 180px; min-height: 52px; font-size: var(--fs-h3); margin-bottom: var(--sp-1); }
+.mu-status { min-height: 0; }
+.mu-status:empty, .mu-run:not(:has(> :not([hidden]))) { display: none; }
+.mu-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.mu-page { position: relative; padding: 0; gap: 0; }
+.mu-page.failed { padding: var(--sp-2); }
+.mu-open { flex-direction: column; align-items: stretch; gap: 0; width: 100%; padding: var(--sp-2) var(--sp-2) 0; background: none; color: var(--ink); cursor: zoom-in; border-radius: var(--r-sm); }
+.mu-open .mu-thumb { height: 108px; }
+.mu-open .mu-cap { min-height: var(--tap); align-items: center; padding-right: 48px; }
+.mu-out { position: absolute; right: 0; bottom: 0; min-width: var(--tap); padding: 0 var(--sp-3); background: none; color: var(--blue); font-size: var(--fs-small); border-radius: var(--r-sm); }
+.mu-page.excluded { border-style: dashed; border-color: var(--ink-48); background: var(--parch); }
+.mu-footer { padding: var(--sp-2) 0; }
+.mu-footer .check { flex: 0 1 auto; min-height: 52px; padding: var(--sp-2) var(--sp-3); align-items: center; }
+.mu-footer .btn-primary { min-height: 52px; min-width: 180px; }
+.mu-mask[open] { display: flex; flex-direction: column; gap: var(--sp-3); }
+.mu-mask-head { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); align-items: baseline; }
+.mu-mask-head h2, .mu-mask-head p { margin: 0; }
+.mu-mask-head h2:focus { outline: none; }
+.mu-mask-wrap { flex: 1 1 auto; min-height: 0; text-align: center; overflow: auto; }
+.mu-mask-canvas { margin: 0 auto; max-height: 68vh; border: 1px solid var(--hair); }

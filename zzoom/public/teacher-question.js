@@ -1,0 +1,176 @@
+// 선생님 질문 화면: 질문 만들기 양식(form)과 지금 띄운 질문의 답 모으기, 마감, 결과 공개(update 로 수업 문서를 받는다).
+//   const q = mountTeacherQuestion(box, { lid, api });  q.update(lesson);  q.form(el, { now, onMade });  q.destroy();
+import { h, toast, errText, fieldError, clearFieldError } from './ui.js';
+import { resultHtml } from './polls.js';
+
+const KIND_BUTTONS = [['choice', '보기 고르기'], ['ox', 'O, X'], ['short', '짧은 글']];
+const OPT_MIN = 2, OPT_MAX = 6;
+// 빠른 질문: 글을 적지 않고 한 번 눌러 띄운다
+const QUICK = [
+  { label: '이해했나요?', sub: 'O, X', kind: 'ox', text: '이해했나요?' },
+  { label: '다 했나요?', sub: 'O, X', kind: 'ox', text: '다 했나요?' },
+  { label: '말로 묻기', sub: 'O, X', kind: 'ox', text: '선생님 말을 듣고 골라요' },
+  { label: '번호 고르기', sub: '1번에서 5번', kind: 'choice', text: '번호를 골라요', options: ['1', '2', '3', '4', '5'] }
+];
+
+export function mountTeacherQuestion(qbox, { lid, api }) {
+  // ---- 지금 질문: 답 모으기, 마감, 결과 공개(교사만 보는 판) ----
+  let qpid = '', qoff = null, qtimer = null, poll = null, tally = null, ui = null;
+  const picked = new Set();   // 짧은 답에서 공개할 것
+  // 답을 낸 번호를 좌석표(lesson.js)에 알린다
+  const tell = nos => window.dispatchEvent(new CustomEvent('class:answered', { detail: nos || [] }));
+  function stopQuestion() {
+    tell([]);
+    clearInterval(qtimer); qtimer = null;
+    try { qoff?.(); } catch { /* 무시 */ }
+    qoff = null; qpid = ''; poll = null; tally = null; ui = null; picked.clear();
+    qbox.hidden = true; qbox.replaceChildren();
+  }
+  function update(lesson) {
+    const st = lesson?.step;
+    const pid = st?.kind === 'question' ? st.pid : '';
+    if (!pid) { if (qpid) stopQuestion(); return; }
+    if (pid === qpid) return;
+    stopQuestion(); qpid = pid; qbox.hidden = false;
+    api.watchDoc(`class_lessons/${lid}/polls/${pid}`, d => { if (qpid !== pid || !d) return; poll = d; drawQuestion(); loadTally(); }, () => {})
+      .then(f => { if (qpid === pid) qoff = f; else f?.(); }).catch(e => toast(errText(e)));
+    qtimer = setInterval(() => { if (!document.hidden && poll?.status === 'open') loadTally(); }, 3000);
+  }
+  async function loadTally() {
+    const pid = qpid;
+    if (!pid || poll?.shown) return;
+    try { const t = await api.pollTally(lid, pid); if (pid === qpid) { tally = t; drawQuestion(); tell(t.nos); } } catch { /* 다음 번에 다시 */ }
+  }
+  // 판은 질문마다 한 번만 만들고 바뀐 곳만 고친다(3초마다 단추를 새로 만들면 누르던 것과 초점이 사라진다)
+  function buildQuestion() {
+    const pid = qpid;
+    const act = (btn, fn, msg) => btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try { await fn(); toast(msg); } catch (e) { toast(errText(e)); }
+      btn.disabled = false;
+    });
+    const u = {
+      pid, open: false, rows: new Map(), html: '',
+      count: h('strong', { class: 'qt-count' }),
+      state: h('span', { class: 'live-tag' }),
+      // 선생님 화면을 TV 에 비추는 교실이 많아, 공개 전 막대는 눌러야 보인다
+      peek: h('button', { class: 'btn-plain', type: 'button', 'aria-expanded': 'false' }),
+      stop: h('button', { class: 'btn-plain', type: 'button' }, '그만 받기'),
+      reveal: h('button', { class: 'btn-primary', type: 'button' }, '결과 보여 주기'),
+      hint: h('p', { class: 'qt-hint' }, '학생에게 보여 줄 답을 골라요. 고르지 않으면 답한 수만 보여요.'),
+      picks: h('div', { class: 'run-picks' }),
+      bars: h('div', { class: 'run-tally' })
+    };
+    u.peek.addEventListener('click', () => { u.open = !u.open; drawQuestion(); });
+    act(u.stop, () => api.pollClose(lid, pid), '답을 그만 받아요.');
+    act(u.reveal, () => api.pollReveal(lid, pid, [...picked]), '학생 화면에 결과를 보여 줬어요.');
+    qbox.replaceChildren(
+      h('div', { class: 'qt-head' }, h('h2', { class: 'qt-title' }, poll.question), u.count, u.state, u.peek, u.stop, u.reveal),
+      u.hint, u.picks, u.bars);
+    return u;
+  }
+  function drawQuestion() {
+    if (!poll) return;
+    if (ui?.pid !== qpid) ui = buildQuestion();
+    const u = ui, shown = !!poll.shown, short = poll.kind === 'short', res = shown ? poll.result : tally;
+    const set = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+    set(u.count, `${res?.total || 0}명 답함`);
+    set(u.state, shown ? '학생도 결과를 봐요' : '그만 받음');
+    u.state.hidden = !shown && poll.status === 'open';
+    u.stop.hidden = shown || poll.status !== 'open';
+    u.reveal.hidden = shown;
+    u.peek.hidden = shown || short;
+    set(u.peek, u.open ? '답 접기' : '답 미리 보기');
+    u.peek.setAttribute('aria-expanded', String(u.open));
+    const picking = short && !shown;
+    u.hint.hidden = u.picks.hidden = !picking || !tally?.answers?.length;
+    if (picking) for (const a of tally?.answers || []) {
+      let n = u.rows.get(a.text);
+      if (!n) {
+        const c = h('input', { type: 'checkbox' });
+        c.addEventListener('change', () => { if (c.checked) picked.add(a.text); else picked.delete(a.text); });
+        n = h('b', {});
+        u.rows.set(a.text, n);
+        u.picks.append(h('label', { class: 'check' }, c, h('span', {}, a.text), n));
+      }
+      set(n, `${a.count}명`);
+    }
+    u.bars.hidden = !res || !(shown || (u.open && !short));
+    const html = u.bars.hidden ? '' : resultHtml({ ...poll, result: res }, { total: false });   // resultHtml 이 글을 모두 이스케이프한다
+    if (html !== u.html) u.bars.innerHTML = u.html = html;
+  }
+
+  // ---- 질문 만들기(투표, OX, 짧은 답). 채점 퀴즈는 초기 앱 밖 ----
+  // now: 바로 띄우기. onMade({ qid, text, now }) 에서 수업 내용에 넣고 띄우는 일은 부른 쪽(runbar.js)이 한다
+  function form(el, { now = false, onMade }) {
+    let kind = 'choice';
+    const enter = (input, fn) => input.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;   // 한글 조합 중 Enter 는 글자 확정
+      e.preventDefault(); fn();
+    });
+    const save = h('button', { class: 'btn-primary', type: 'button' }, h('span', {}, now ? '지금 띄우기' : '순서에 넣기'));
+    const text = h('input', { class: 'poll-input', type: 'text', maxlength: '80', autocomplete: 'off', placeholder: '예: 가장 어려운 것은?', 'aria-label': '질문' });
+    enter(text, () => (kind === 'choice' ? opts[0] : save).focus());
+
+    // 보기: 칸 하나에 하나씩. 빈 칸은 세지 않으므로 지우는 단추가 따로 없다
+    const opts = [];
+    const more = h('button', { class: 'btn-plain', type: 'button', onclick: () => addOpt().focus() }, '+ 보기 더하기');
+    const optBox = h('div', { class: 'qf-opts', role: 'group', 'aria-label': '보기' }, more);
+    function addOpt() {
+      const n = opts.length + 1;
+      const input = h('input', { class: 'poll-input', type: 'text', maxlength: '40', autocomplete: 'off', placeholder: `보기 ${n}`, 'aria-label': `보기 ${n}` });
+      enter(input, () => {
+        if (opts[n]) opts[n].focus();
+        else if (input.value.trim() && n < OPT_MAX) addOpt().focus();
+        else save.focus();
+      });
+      opts.push(input); more.before(h('div', { class: 'qf-opt' }, input));
+      more.hidden = opts.length >= OPT_MAX;
+      return input;
+    }
+    while (opts.length < OPT_MIN) addOpt();
+
+    const kinds = KIND_BUTTONS.map(([k, name]) => h('button', { class: 'qf-kind', type: 'button', 'data-kind': k, onclick: () => setKind(k) }, name));
+    const setKind = k => {
+      kind = k;
+      for (const b of kinds) b.setAttribute('aria-pressed', String(b.dataset.kind === k));
+      optBox.hidden = k !== 'choice';
+    };
+    setKind(kind);
+    for (const i of opts) i.addEventListener('input', () => opts.forEach(clearFieldError));   // 고치기 시작하면 오류 글을 치운다
+    text.addEventListener('input', () => clearFieldError(text));
+
+    // 보내는 동안 양식의 단추를 모두 잠가 두 번 띄우지 않는다
+    async function send(btn, q) {
+      const all = [...el.querySelectorAll('button')], name = btn.firstElementChild, label = name.textContent;
+      all.forEach(b => { b.disabled = true; }); name.textContent = now ? '띄우는 중…' : '넣는 중…';
+      try {
+        const d = await api.draft(lid, q);
+        await onMade({ qid: d.qid, text: q.text, now });
+      } catch (e) { toast(errText(e)); all.forEach(b => { b.disabled = false; }); name.textContent = label; }
+    }
+    save.addEventListener('click', () => {
+      [text, ...opts].forEach(clearFieldError);
+      const q = text.value.trim();
+      if (!q) return fieldError(text, '질문을 적어 주세요.');
+      const options = kind === 'choice' ? opts.map(o => o.value.trim()).filter(Boolean) : [];
+      if (kind === 'choice' && options.length < OPT_MIN) return fieldError(opts.find(o => !o.value.trim()), '보기를 2개 이상 적어 주세요.');
+      send(save, { kind, text: q, options });
+    });
+
+    const quick = QUICK.map(x => {
+      const b = h('button', { class: 'qf-quick', type: 'button' }, h('span', {}, x.label), h('span', { class: 'qf-sub' }, x.sub));
+      b.addEventListener('click', () => send(b, { kind: x.kind, text: x.text, options: x.options || [] }));
+      return b;
+    });
+    el.replaceChildren(h('div', { class: 'qf' },
+      h('div', { class: 'qf-row', role: 'group', 'aria-label': '빠른 질문' }, h('span', { class: 'qf-name' }, now ? '누르면 바로 떠요' : '누르면 들어가요'), quick),
+      h('div', { class: 'qf-row' }, h('span', { class: 'qf-name', 'aria-hidden': 'true' }, '직접 적기'), h('div', { class: 'qf-text' }, text)),
+      h('div', { class: 'qf-row', role: 'group', 'aria-label': '답하는 방법' }, h('span', { class: 'qf-name' }, '답하는 방법'), kinds),
+      optBox,
+      h('div', { class: 'qf-end' }, save)));
+    if (window.matchMedia?.('(pointer: fine)').matches) text.focus();   // 태블릿에서는 화면 자판이 빠른 질문을 가리지 않게
+  }
+
+  return { update, form, destroy: stopQuestion };
+}

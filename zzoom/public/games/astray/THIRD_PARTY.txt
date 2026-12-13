@@ -1,0 +1,25 @@
+3D 미로(public/games/astray) 출처와 허가서
+
+1. Astray — https://github.com/wwwtyro/Astray (wwwtyro)
+   허가서: Unlicense(퍼블릭 도메인). 원문은 같은 폴더의 LICENSE.
+   가져온 것: maze.js(원본 그대로), 질감 그림 ball.png, brick.png, concrete.png(textures.js 안 data URL, brick 과 concrete 는 256px 로 줄임),
+   index.html 의 게임 고리(game.js 로 옮겨 고침: jQuery 와 키보드 입력 제거, 화면 방향 단추와 바깥 신호 추가).
+   빼 버린 것: jquery.js, keyboard.js(쓰지 않음).
+
+2. Three.js r49 — http://github.com/mrdoob/three.js (Three.js 파일, 원본 그대로)
+   허가서: MIT License. Copyright (c) 2010-2012 three.js authors.
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+   files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+   modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+   Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice
+   shall be included in all copies or substantial portions of the Software.
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+
+3. Box2DWeb — Box2DFlash 를 JavaScript 로 옮긴 판(Box2dWeb.min.js, 원본 그대로). Box2D 원작 Erin Catto.
+   허가서: zlib License.
+   This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for
+   any damages arising from the use of this software. Permission is granted to anyone to use this software for any purpose,
+   including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+   1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software.
+   2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+   3. This notice may not be removed or altered from any source distribution.

@@ -1,0 +1,482 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const express = require('express');
+const { createFakeFb } = require('./fakes/fake-fb');
+const { createFakeRedis } = require('./fakes/fake-redis');
+const { createFakeAuth } = require('./fakes/fake-auth');
+const { createRouter, voteKey, publishDraft, closePoll, draftPath, unval, tally, LUA_OPEN, LUA_CLOSE } = require('../lib/polls');
+const { CONSENT_VER } = require('../lib/rooms');
+
+const RID = 'rabcdefghijkl', LID = 'labcdefghijkl', OTHER_RID = 'rotherroomxxx', OTHER_LID = 'lzzzzzzzzzzzz';
+
+async function setup({ clock = { t: 1_800_000_000_000 } } = {}) {
+    const fb = createFakeFb(), redis = createFakeRedis();
+    const now = () => clock.t;
+    await fb.set(`class_teachers/t1`, { name: '선생님', consentVer: CONSENT_VER });
+    await fb.set(`class_rooms/${RID}`, { name: '3반', owner: 't1', seats: 30 });
+    await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', page: 1, closeAt: clock.t + 3 * 3600000 });
+    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: {} });
+    await fb.set(`class_rooms/${OTHER_RID}`, { name: '남의 반', owner: 't2', seats: 30 });
+    await fb.set(`class_lessons/${OTHER_LID}`, { rid: OTHER_RID, status: 'live', closeAt: clock.t + 3600000 });
+    await fb.set(`class_rooms/${OTHER_RID}/access/now`, { liveLid: OTHER_LID, seats: {} });
+    const app = express();
+    app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), now }));
+    const srv = app.listen(0);
+    const base = `http://127.0.0.1:${srv.address().port}/api`;
+    const teacher = (path, body, method = 'POST', uid = 't1') => fetch(base + path, {
+        method, headers: { 'Content-Type': 'application/json', 'X-Test-Teacher': uid }, body: method === 'GET' ? undefined : JSON.stringify(body || {})
+    });
+    const student = (path, body, no = 3, method = 'POST', rid = RID) => fetch(base + path, {
+        method, headers: { 'Content-Type': 'application/json', 'X-Test-Student': `${rid}:${no}:s${String(no).padStart(12, '0')}:1` },
+        body: method === 'GET' ? undefined : JSON.stringify(body || {})
+    });
+    return { fb, redis, clock, srv, teacher, student };
+}
+const mk = async (t, body) => { const r = await t.teacher(`/lessons/${LID}/polls`, body); assert.strictEqual(r.status, 201); return (await r.json()).pid; };
+
+test('선택형 만들기, 답하기, 첫 답만, 공개 전에는 문서에 집계 없음', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'choice', question: '가장 큰 도형은?', options: ['삼각형', '사각형', '원'] });
+        let r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 }, 3);
+        assert.strictEqual(r.status, 200);
+        const body = await r.json();
+        assert.deepStrictEqual(body, { ok: true, accepted: true });   // 집계나 정오 없음
+        r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 2 }, 3);
+        assert.strictEqual(r.status, 409); assert.strictEqual((await r.json()).error, 'already_answered');
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 }, 4);
+        const doc = await t.fb.get(`class_lessons/${LID}/polls/${pid}`);
+        assert.strictEqual(doc.shown, false); assert.strictEqual(doc.result, undefined);
+        // 원표는 Redis(class:)에만
+        const h = await t.redis.hgetall(voteKey(LID, pid));
+        assert.ok(voteKey(LID, pid).startsWith('class:'));
+        assert.strictEqual(h['c:1'], '2');
+        // 교사 집계(공개 전)
+        const tl = await (await t.teacher(`/lessons/${LID}/polls/${pid}/tally`, null, 'GET')).json();
+        assert.deepStrictEqual(tl.counts, [0, 2, 0]); assert.strictEqual(tl.total, 2);
+    } finally { t.srv.close(); }
+});
+
+test('공개하면 집계가 문서에 처음 적히고 마감된다, 공개 뒤 답은 거절', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: '정사각형은 직사각형이다' });
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 }, 1);
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 }, 2);
+        const r = await t.teacher(`/lessons/${LID}/polls/${pid}/reveal`, {});
+        assert.strictEqual(r.status, 200);
+        const doc = await t.fb.get(`class_lessons/${LID}/polls/${pid}`);
+        assert.strictEqual(doc.shown, true); assert.strictEqual(doc.status, 'closed');
+        assert.deepStrictEqual(doc.result.counts, [1, 1]); assert.strictEqual(doc.result.total, 2);
+        const late = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 }, 5);
+        assert.strictEqual(late.status, 409); assert.strictEqual((await late.json()).error, 'poll_closed');
+    } finally { t.srv.close(); }
+});
+
+test('마감만 하면 결과는 아직 숨김, 이후 답 거절', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'OX' });
+        await t.teacher(`/lessons/${LID}/polls/${pid}/close`, {});
+        const doc = await t.fb.get(`class_lessons/${LID}/polls/${pid}`);
+        assert.strictEqual(doc.status, 'closed'); assert.strictEqual(doc.shown, false); assert.strictEqual(doc.result, undefined);
+        const r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 });
+        assert.strictEqual(r.status, 409);
+    } finally { t.srv.close(); }
+});
+
+test('짧은 답은 30자로 자르고, 공개 때 같은 답을 묶되 누가 냈는지는 담지 않음', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'short', question: '삼각형의 꼭짓점 수는?' });
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { text: '3개' }, 1);
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { text: ' 3개 ' }, 2);
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { text: 'ㄱ'.repeat(50) }, 3);
+        const mine = await (await t.student(`/lessons/${LID}/polls/${pid}/mine`, null, 3, 'GET')).json();
+        assert.strictEqual(mine.answered, true); assert.strictEqual(mine.text.length, 30);
+        // 교사는 공개 전에 원문을 본다
+        const tl = await (await t.teacher(`/lessons/${LID}/polls/${pid}/tally`, null, 'GET')).json();
+        assert.deepStrictEqual(tl.answers[0], { text: '3개', count: 2 });
+        // 학생 전체에는 교사가 고른 답만(D-T03-5)
+        await t.teacher(`/lessons/${LID}/polls/${pid}/reveal`, { picks: ['3개'] });
+        const doc = await t.fb.get(`class_lessons/${LID}/polls/${pid}`);
+        assert.strictEqual(doc.result.total, 3);
+        assert.deepStrictEqual(doc.result.answers, [{ text: '3개', count: 2 }]);
+        assert.ok(!JSON.stringify(doc).includes('ㄱㄱㄱ'));   // 고르지 않은 답은 공개 문서에 없음
+        assert.ok(!JSON.stringify(doc).includes('s000000000001'));   // sid 가 문서에 없음
+    } finally { t.srv.close(); }
+});
+
+test('잘못된 보기와 빈 답, 잘못된 종류는 400', async () => {
+    const t = await setup();
+    try {
+        let r = await t.teacher(`/lessons/${LID}/polls`, { kind: 'essay', question: 'x' }); assert.strictEqual(r.status, 400);
+        r = await t.teacher(`/lessons/${LID}/polls`, { kind: 'choice', question: 'x', options: ['하나'] }); assert.strictEqual(r.status, 400);
+        r = await t.teacher(`/lessons/${LID}/polls`, { kind: 'choice', question: 'x', options: ['1', '2', '3', '4', '5', '6', '7'] }); assert.strictEqual(r.status, 400);
+        const pid = await mk(t, { kind: 'choice', question: 'q', options: ['a', 'b'] });
+        r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 5 }); assert.strictEqual(r.status, 400);
+        r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: '1' }); assert.strictEqual(r.status, 400);
+    } finally { t.srv.close(); }
+});
+
+test('남의 반 교사는 문항을 만들거나 집계를 볼 수 없음, 동의 판 다르면 403', async () => {
+    const t = await setup();
+    try {
+        let r = await t.teacher(`/lessons/${LID}/polls`, { kind: 'ox', question: 'q' }, 'POST', 't2');
+        assert.strictEqual(r.status, 403);
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        r = await t.teacher(`/lessons/${LID}/polls/${pid}/tally`, null, 'GET', 't2'); assert.strictEqual(r.status, 403);
+        await t.fb.set('class_teachers/t1', { name: '선생님', consentVer: -1 });
+        r = await t.teacher(`/lessons/${LID}/polls`, { kind: 'ox', question: 'q' });
+        assert.strictEqual(r.status, 403); assert.strictEqual((await r.json()).error, 'consent_required');
+    } finally { t.srv.close(); }
+});
+
+test('다른 반 학생은 이 수업 문항에 답할 수 없음', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        const r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 }, 3, 'POST', OTHER_RID);
+        assert.strictEqual(r.status, 403);   // 실제 assertLessonWritable: 다른 반 수업은 쓸 수 없음
+        assert.strictEqual(await t.redis.hget(voteKey(LID, pid), 'v:s000000000003'), null);
+    } finally { t.srv.close(); }
+});
+
+test('닫힌 수업과 3시간 자동 닫기 뒤에는 답 거절', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        t.clock.t += 3 * 3600000;
+        const r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 });
+        assert.strictEqual(r.status, 409); assert.strictEqual((await r.json()).error, 'lesson_closed');
+    } finally { t.srv.close(); }
+});
+
+test('같은 학생 분당 20번 넘게 답 요청하면 429', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        let last;
+        for (let i = 0; i < 21; i++) last = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 });
+        assert.strictEqual(last.status, 429); assert.ok(last.headers.get('retry-after'));
+    } finally { t.srv.close(); }
+});
+
+// ===== T02 C-T02-6: 닫힌 수업의 내 답 조회, 번호 양도, 마감과 공개 경합, 화면 재진입 =====
+
+test('닫힌 수업(3시간 자동 닫기, 손으로 닫기)에서는 내 답 조회도 거절', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 });
+        let r = await t.student(`/lessons/${LID}/polls/${pid}/mine`, null, 3, 'GET');
+        assert.strictEqual(r.status, 200);
+        t.clock.t += 3 * 3600000;   // 자동 닫기 시각
+        r = await t.student(`/lessons/${LID}/polls/${pid}/mine`, null, 3, 'GET');
+        assert.strictEqual(r.status, 409); assert.strictEqual((await r.json()).error, 'lesson_closed');
+    } finally { t.srv.close(); }
+    const t2 = await setup();
+    try {
+        const pid = await mk(t2, { kind: 'ox', question: 'q' });
+        await t2.fb.update(`class_rooms/${RID}/access/now`, { liveLid: '' });   // 손으로 닫기와 같은 권한 문서 상태
+        const r = await t2.student(`/lessons/${LID}/polls/${pid}/mine`, null, 3, 'GET');
+        assert.strictEqual(r.status, 409);
+    } finally { t2.srv.close(); }
+});
+
+test('다른 반 학생은 이 수업의 내 답을 조회할 수 없음', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        const r = await t.student(`/lessons/${LID}/polls/${pid}/mine`, null, 3, 'GET', OTHER_RID);
+        assert.strictEqual(r.status, 403); assert.strictEqual((await r.json()).error, 'other_room');
+    } finally { t.srv.close(); }
+});
+
+test('번호 양도 뒤 새 학생(새 sid)은 앞 학생의 답을 보지 못하고 자기 첫 답을 낼 수 있다', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'choice', question: 'q', options: ['가', '나'] });
+        const call = (sid, path, body, method = 'POST') => fetch(path, {
+            method, headers: { 'Content-Type': 'application/json', 'X-Test-Student': `${RID}:3:${sid}:2` }, body: method === 'GET' ? undefined : JSON.stringify(body || {})
+        });
+        const base = `http://127.0.0.1:${t.srv.address().port}/api/lessons/${LID}/polls/${pid}`;
+        let r = await call('soldoldoldold', `${base}/answer`, { choice: 0 });
+        assert.strictEqual(r.status, 200);
+        r = await call('snewnewnewnew', `${base}/mine`, null, 'GET');
+        assert.deepStrictEqual(await r.json(), { answered: false });   // 앞 학생 답이 새지 않음
+        r = await call('snewnewnewnew', `${base}/answer`, { choice: 1 });
+        assert.strictEqual(r.status, 200);
+        const h = await t.redis.hgetall(voteKey(LID, pid));
+        assert.strictEqual(h['v:soldoldoldold'], 'a:0'); assert.strictEqual(h['v:snewnewnewnew'], 'a:1');   // 'a:' 접두(AUD-C L4)
+        assert.strictEqual(h['c:0'], '1'); assert.strictEqual(h['c:1'], '1');
+    } finally { t.srv.close(); }
+});
+
+test('공개 뒤 늦게 도착한 답은 Lua 에서 거절되고 공개 집계는 바뀌지 않는다(마감과 공개 경합)', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 }, 3);
+        // 늦은 답이 문서 검사(open)를 지난 뒤 공개가 끼어든 상황: 문서는 아직 open 으로 두고 원표만 닫힌 상태를 만든다
+        let r = await t.teacher(`/lessons/${LID}/polls/${pid}/reveal`, {});
+        assert.strictEqual(r.status, 200);
+        const shown = (await t.fb.get(`class_lessons/${LID}/polls/${pid}`)).result;
+        await t.fb.update(`class_lessons/${LID}/polls/${pid}`, { status: 'open' });
+        r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 }, 4);
+        assert.strictEqual(r.status, 409); assert.strictEqual((await r.json()).error, 'poll_closed');
+        const h = await t.redis.hgetall(voteKey(LID, pid));
+        assert.strictEqual(h['v:s000000000004'], undefined);
+        assert.deepStrictEqual(shown, { total: 1, counts: [1, 0] });
+    } finally { t.srv.close(); }
+});
+
+test('원표가 만료된 뒤 마감이나 공개를 해도 수명 없는 Redis 키가 남지 않는다', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        await t.redis.del(voteKey(LID, pid));   // 31일 수명이 다 된 상황
+        let r = await t.teacher(`/lessons/${LID}/polls/${pid}/close`, {});
+        assert.strictEqual(r.status, 200);
+        r = await t.teacher(`/lessons/${LID}/polls/${pid}/reveal`, {});
+        assert.strictEqual(r.status, 200);
+        const e = t.redis.data.get(voteKey(LID, pid));   // 가짜 Redis 내부: {v, exp}
+        assert.ok(e && e.exp > 0, '원표 키에 수명이 없음');
+    } finally { t.srv.close(); }
+});
+
+// 화면 모듈: DOM 없이 최소 가짜 요소로 시험
+function fakeEl() {
+    const ls = [];
+    return {
+        innerHTML: '', ls,
+        addEventListener(type, fn, opt) { const sig = opt && opt.signal; if (sig?.aborted) return; const rec = { type, fn }; ls.push(rec); sig?.addEventListener?.('abort', () => { const i = ls.indexOf(rec); if (i >= 0) ls.splice(i, 1); }); },
+        removeEventListener(type, fn) { const i = ls.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) ls.splice(i, 1); },
+        querySelector() { return null; },
+        fire(type, target) { for (const l of [...ls]) if (l.type === type) l.fn({ target, preventDefault() {} }); }
+    };
+}
+const choiceTarget = i => ({ closest: sel => sel === '.poll-choice' ? { dataset: { i: String(i) } } : null });
+
+test('화면 재진입: 같은 요소에 다시 붙여도 한 번 누르면 답 요청은 한 번, 보내는 중 두 번 눌러도 한 번', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const el = fakeEl();
+    let posts = 0, release;
+    const ctx = { lid: LID, call: (m, path) => { if (m === 'GET') return Promise.resolve({ answered: false }); posts++; return new Promise(r => { release = r; }); } };
+    const poll = { kind: 'ox', question: 'q', status: 'open', shown: false, options: ['O', 'X'] };
+    const a = mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
+    a.destroy?.();
+    mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);   // 화면 재진입
+    await new Promise(r => setImmediate(r));
+    el.fire('click', choiceTarget(0));
+    el.fire('click', choiceTarget(1));   // 보내는 중 또 누름
+    assert.strictEqual(posts, 1, `답 요청 ${posts}번`);
+    release({ ok: true, accepted: true });
+});
+
+test('화면 재진입: destroy 없이 다시 붙여도 앞 붙임의 클릭 처리기가 남지 않는다', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const el = fakeEl();
+    let posts = 0;
+    const ctx = { lid: LID, call: m => m === 'GET' ? Promise.resolve({ answered: false }) : (posts++, Promise.resolve({ ok: true })) };
+    const poll = { kind: 'ox', question: 'q', status: 'open', shown: false, options: ['O', 'X'] };
+    mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
+    mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
+    await new Promise(r => setImmediate(r));
+    el.fire('click', choiceTarget(0));
+    assert.strictEqual(posts, 1, `답 요청 ${posts}번`);
+});
+
+
+test('학생 화면: 공개 전에는 집계가 없고, 낸 답이 보이며, 공개 뒤 막대에 내 답 표시', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const el = fakeEl();
+    const ctx = { lid: LID, call: m => Promise.resolve(m === 'GET' ? { answered: false } : { ok: true, accepted: true }) };
+    const poll = { kind: 'choice', question: '과일은?', status: 'open', shown: false, options: ['사과', '<배>'] };
+    const p = mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
+    assert.ok(!el.innerHTML.includes('선택형'));
+    el.fire('click', choiceTarget(1));
+    await new Promise(r => setImmediate(r));
+    assert.ok(el.innerHTML.includes('답을 냈어요')); assert.ok(el.innerHTML.includes('&lt;배&gt;')); assert.ok(!el.innerHTML.includes('사과'));
+    assert.ok(!el.innerHTML.includes('명'));
+    p.update({ ...poll, status: 'closed', shown: true, result: { total: 2, counts: [1, 1] } });
+    assert.ok(el.innerHTML.includes('2명 답함')); assert.strictEqual(el.innerHTML.split('내 답').length - 1, 1);
+});
+
+// ===== 초기 앱 E 줄: 준비와 출제 분리(아스트라 T03 D-T03-5), 감사 AUD-C L4, L5 =====
+const draft = async (t, body) => { const r = await t.teacher(`/lessons/${LID}/drafts`, { op: 'create', ...body }); assert.strictEqual(r.status, 201); return (await r.json()).qid; };
+
+test('준비한 질문은 학생이 읽을 수 있는 곳에 없다(미래 질문 노출 0)', async () => {
+    const t = await setup();
+    try {
+        const q1 = await draft(t, { kind: 'choice', question: '다음 쪽 질문', options: ['가', '나'] });
+        const q2 = await draft(t, { kind: 'short', question: '나중 질문' });
+        // polls 모음(학생이 읽는 곳)은 비어 있고, 준비한 질문은 drafts(교사만)에만
+        const polls = await t.fb.list(`class_lessons/${LID}/polls`, {});
+        assert.strictEqual((polls.docs || []).length, 0);
+        assert.ok(await t.fb.get(draftPath(LID, q1))); assert.ok(await t.fb.get(draftPath(LID, q2)));
+        // 학생 경로로는 준비한 질문에 닿을 길이 없다: 목록과 내기는 교사 전용
+        let r = await t.student(`/lessons/${LID}/drafts`, null, 3, 'GET');
+        assert.strictEqual(r.status, 401);
+        r = await t.student(`/lessons/${LID}/drafts/${q1}/publish`, {});
+        assert.strictEqual(r.status, 401);
+        // 준비 id 를 문항 id 자리에 넣어도 답할 수 없다
+        r = await t.student(`/lessons/${LID}/polls/${q1}/answer`, { choice: 0 });
+        assert.strictEqual(r.status, 404);
+        // 내면 그때 처음 polls 에 하나 생기고, 나머지 준비 질문은 여전히 없다
+        const out = await publishDraft(t.fb, t.redis, LID, q1, () => t.clock.t);
+        const after = await t.fb.list(`class_lessons/${LID}/polls`, {});
+        assert.strictEqual(after.docs.length, 1);
+        assert.strictEqual(after.docs[0].id, out.pid);
+        assert.ok(!JSON.stringify(after.docs).includes('나중 질문'));
+    } finally { t.srv.close(); }
+});
+
+test('publishDraft 는 멱등이다: 다시 불러도 다시 열지 않고 같은 pid(뒤로 가도 자동 재출제 없음)', async () => {
+    const t = await setup();
+    try {
+        const qid = await draft(t, { kind: 'ox', question: '삼각형의 변은 셋?' });
+        const a = await publishDraft(t.fb, t.redis, LID, qid, () => t.clock.t);
+        assert.strictEqual(a.existing, false); assert.strictEqual(a.poll.qid, qid);
+        await closePoll(t.fb, t.redis, LID, a.pid, () => t.clock.t);
+        const b = await publishDraft(t.fb, t.redis, LID, qid, () => t.clock.t);
+        assert.strictEqual(b.existing, true); assert.strictEqual(b.pid, a.pid);
+        assert.strictEqual(b.poll.status, 'closed');   // 닫힌 문항을 다시 열지 않음
+        const all = await t.fb.list(`class_lessons/${LID}/polls`, {});
+        assert.strictEqual(all.docs.length, 1);
+        // 낸 뒤에는 고치거나 지울 수 없음
+        let r = await t.teacher(`/lessons/${LID}/drafts`, { op: 'update', qid, question: '바꿈' });
+        assert.strictEqual(r.status, 409);
+        r = await t.teacher(`/lessons/${LID}/drafts`, { op: 'delete', qid });
+        assert.strictEqual(r.status, 409);
+    } finally { t.srv.close(); }
+});
+
+test('publishDraft 동시 두 번: 문항은 하나만 생긴다', async () => {
+    const t = await setup();
+    try {
+        const qid = await draft(t, { kind: 'ox', question: 'q' });
+        const rs = await Promise.allSettled([publishDraft(t.fb, t.redis, LID, qid, () => t.clock.t), publishDraft(t.fb, t.redis, LID, qid, () => t.clock.t)]);
+        const ok = rs.filter(x => x.status === 'fulfilled').map(x => x.value);
+        const pids = new Set(ok.map(x => x.pid));
+        assert.ok(pids.size <= 1);
+        const all = await t.fb.list(`class_lessons/${LID}/polls`, {});
+        assert.strictEqual(all.docs.length, 1);
+    } finally { t.srv.close(); }
+});
+
+test('준비한 질문 만들기, 고치기, 지우기와 남의 반 교사 거절, 학생 답은 낸 뒤에만', async () => {
+    const t = await setup();
+    try {
+        const qid = await draft(t, { kind: 'choice', question: '처음', options: ['가', '나'] });
+        let r = await t.teacher(`/lessons/${LID}/drafts`, { op: 'update', qid, question: '고침' });
+        assert.strictEqual(r.status, 200); assert.strictEqual((await t.fb.get(draftPath(LID, qid))).question, '고침');
+        r = await t.teacher(`/lessons/${LID}/drafts`, null, 'GET');
+        assert.strictEqual((await r.json()).drafts.length, 1);
+        r = await t.teacher(`/lessons/${LID}/drafts`, { op: 'create', kind: 'ox', question: 'x' }, 'POST', 't2');
+        assert.strictEqual(r.status, 403);
+        r = await t.teacher(`/lessons/${LID}/drafts`, { op: 'create', kind: 'bad', question: 'x' });
+        assert.strictEqual(r.status, 400);
+        r = await t.teacher(`/lessons/${LID}/drafts/${qid}/publish`, {});
+        assert.strictEqual(r.status, 201);
+        const { pid } = await r.json();
+        r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 });
+        assert.strictEqual(r.status, 200);
+        const q2 = await draft(t, { kind: 'ox', question: '지울 것' });
+        r = await t.teacher(`/lessons/${LID}/drafts`, { op: 'delete', qid: q2 });
+        assert.strictEqual(r.status, 200); assert.strictEqual(await t.fb.get(draftPath(LID, q2)), null);
+    } finally { t.srv.close(); }
+});
+
+test('closePoll: 닫힌 뒤 답 거절, 멱등, 수명 있는 원표', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        const a = await closePoll(t.fb, t.redis, LID, pid, () => t.clock.t);
+        assert.strictEqual(a.changed, true);
+        const b = await closePoll(t.fb, t.redis, LID, pid, () => t.clock.t);
+        assert.strictEqual(b.changed, false);
+        const r = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 });
+        assert.strictEqual(r.status, 409);
+        const e = t.redis.data.get(voteKey(LID, pid));
+        assert.ok(e && e.exp > 0);
+    } finally { t.srv.close(); }
+});
+
+test('AUD-C L4: JSON 처럼 보이는 짧은 답("null", "[1,2]")도 그대로 돌아온다', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'short', question: 'q' });
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { text: 'null' }, 1);
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { text: '[1,2]' }, 2);
+        const m1 = await (await t.student(`/lessons/${LID}/polls/${pid}/mine`, null, 1, 'GET')).json();
+        assert.deepStrictEqual(m1, { answered: true, text: 'null' });
+        const tl = await (await t.teacher(`/lessons/${LID}/polls/${pid}/tally`, null, 'GET')).json();
+        assert.deepStrictEqual(tl.answers.map(a => a.text).sort(), ['[1,2]', 'null']);
+        // Upstash 가 접두 없는 옛 값을 풀어서 돌려줘도 견딘다
+        assert.strictEqual(unval(null), null); assert.strictEqual(unval([1, 2]), '[1,2]'); assert.strictEqual(unval('a:null'), 'null');
+        assert.deepStrictEqual(tally({ 'v:x': 'a:[1,2]', 'v:y': [1, 2] }, { kind: 'short' }).answers, [{ text: '[1,2]', count: 2 }]);
+    } finally { t.srv.close(); }
+});
+
+test('AUD-C L5: 원표 열기와 닫기는 HSET 과 EXPIRE 를 Lua 하나로(따로 부르지 않음)', async () => {
+    const t = await setup();
+    try {
+        const before = { hset: t.redis.calls.hset || 0, expire: t.redis.calls.expire || 0 };
+        const counts = {};
+        const origH = t.redis.hset, origE = t.redis.expire;
+        t.redis.hset = async (...a) => { counts.hset = (counts.hset || 0) + 1; return origH(...a); };
+        t.redis.expire = async (...a) => { counts.expire = (counts.expire || 0) + 1; return origE(...a); };
+        const pid = await mk(t, { kind: 'ox', question: 'q' });
+        await t.teacher(`/lessons/${LID}/polls/${pid}/close`, {});
+        await t.teacher(`/lessons/${LID}/polls/${pid}/reveal`, {});
+        assert.strictEqual(counts.hset || 0, 0); assert.strictEqual(counts.expire || 0, 0);
+        assert.ok(t.redis.calls.evals.includes('class_poll_open')); assert.ok(t.redis.calls.evals.includes('class_poll_close'));
+        void before; void LUA_OPEN; void LUA_CLOSE;
+    } finally { t.srv.close(); }
+});
+
+test('활동 결과: 번호별 답과 그린 횟수는 그 반 선생님만, 번호를 넘긴 옛 주인 답은 새 주인에게 붙지 않는다', async () => {
+    const t = await setup();
+    try {
+        const sid = n => `s${String(n).padStart(12, '0')}`;
+        await t.fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: { 3: { ver: 1, sid: sid(3) }, 4: { ver: 1, sid: 'snewowner0001' } } });
+        const pid = await mk(t, { kind: 'choice', question: '고르세요', options: ['가', '나'] });
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 }, 3);
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 }, 4);   // 옛 주인의 sid 로 낸 답
+        const { K } = require('../lib/shared/redis');
+        await t.redis.hset(K.strokes(LID, 'person'), { 'shared/p1#0|n3': 4, [`${sid(3)}/p2#0|n3`]: 2, 'shared/p1#0|T': 9 });
+        assert.deepStrictEqual((await (await t.teacher(`/lessons/${LID}/polls/${pid}/tally`, null, 'GET')).json()).nos, [3]);
+        const a = await (await t.teacher(`/lessons/${LID}/activity`, null, 'GET')).json();
+        assert.deepStrictEqual([a.polls.length, a.polls[0].answers, a.strokes], [1, { 3: 1 }, { 3: 6 }]);
+        assert.strictEqual((await t.teacher(`/lessons/${LID}/activity`, null, 'GET', 't2')).status, 403);
+        assert.strictEqual((await t.student(`/lessons/${LID}/activity`, null, 3, 'GET')).status, 401);
+    } finally { t.srv.close(); }
+});
+
+test('감사 C M1: 죽은 요청이 남긴 내는 중 표시는 30초 뒤 다시 잡아 낼 수 있고, 그 전에는 409', async () => {
+    const t = await setup();
+    try {
+        const { CLAIM_MS } = require('../lib/polls');
+        const qid = 'qstuckstuckstuc';
+        await t.fb.set(draftPath(LID, qid), { kind: 'ox', question: '맞나요?', options: ['O', 'X'], publishing: t.clock.t });
+        await assert.rejects(publishDraft(t.fb, t.redis, LID, qid, () => t.clock.t + 1000), e => e.code === 'publishing');
+        t.clock.t += CLAIM_MS;
+        const out = await publishDraft(t.fb, t.redis, LID, qid, () => t.clock.t);
+        assert.ok(out.pid); assert.strictEqual(out.existing, false);
+        assert.strictEqual((await t.fb.get(draftPath(LID, qid))).publishing, null);
+    } finally { t.srv.close(); }
+});
+
+test('감사 E L2: 활동 결과 판서 수는 지금 번호 주인의 것만(옛 주인 해시는 빼고)', async () => {
+    const t = await setup();
+    try {
+        const U = require('../lib/shared/util'), { K } = require('../lib/shared/redis');
+        await t.fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: { 3: { ver: 2, sid: 'snewowner0003' } } });
+        const h = sid => U.sha256('stroke:' + sid).slice(0, 12);
+        await t.redis.hset(K.strokes(LID, 'person'), { [`shared/p1#0|n3.${h('soldowner0003')}`]: 7, [`shared/p1#0|n3.${h('snewowner0003')}`]: 2 });
+        const a = await (await t.teacher(`/lessons/${LID}/activity`, null, 'GET')).json();
+        assert.deepStrictEqual(a.strokes, { 3: 2 });
+    } finally { t.srv.close(); }
+});

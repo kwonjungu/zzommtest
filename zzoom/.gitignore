@@ -1,0 +1,11 @@
+node_modules/
+.vercel/
+.env*
+*.log
+
+.vercel
+.env*
+
+set-firebase-key.cmd
+set-firebase-key.js
+rules/out/

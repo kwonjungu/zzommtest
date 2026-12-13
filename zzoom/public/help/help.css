@@ -1,0 +1,25 @@
+/* 사용 방법 두 쪽(teacher.html, student.html). 색과 글꼴 변수는 ../style.css */
+body { overflow: auto; }
+.help { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; line-height: 1.7; color: var(--ink); }
+.help h1 { font-size: 34px; margin: 0 0 8px; line-height: 1.3; }
+.help h2 { font-size: 25px; margin: 52px 0 10px; line-height: 1.35; scroll-margin-top: 16px; }
+.help h3 { font-size: 20px; margin: 28px 0 6px; }
+.help p, .help li { font-size: 17px; }
+.help ol, .help ul { padding-left: 1.4em; margin: 8px 0; }
+.help li { margin: 5px 0; }
+.help img { display: block; width: 100%; height: auto; margin: 16px 0 6px; border: 1px solid var(--hair); border-radius: 12px; }
+.help figcaption { font-size: 15px; color: var(--ink-80); }
+.help figure { margin: 0; }
+.help-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--hair); background: var(--white); }
+.help-top a { display: inline-flex; align-items: center; min-height: 44px; color: var(--blue); }
+.help-top a.name { color: var(--ink); font-weight: 600; text-decoration: none; }
+.help .toc { columns: 2; column-gap: 32px; padding: 16px 20px 16px 2.4em; margin: 22px 0; background: var(--parch); border-radius: 12px; }
+.help .toc a { color: var(--blue); display: inline-block; padding: 5px 0; }
+.help .note { padding: 14px 18px; margin: 16px 0; border: 1px solid var(--ink-48); border-radius: 12px; background: var(--white); }
+.help dt { font-weight: 600; font-size: 17px; margin-top: 18px; }
+.help dd { margin: 4px 0 0; font-size: 17px; }
+.help.kid p, .help.kid li, .help.kid dt, .help.kid dd { font-size: 21px; }
+.help.kid h2 { font-size: 29px; }
+.help.kid h2 .n { display: inline-grid; place-items: center; width: 44px; height: 44px; margin-right: 10px; border-radius: 50%; background: var(--ink); color: var(--white); font-size: 23px; }
+@media (max-width: 600px) { .help .toc { columns: 1; } .help h1 { font-size: 28px; } }
+@media print { .help-top, .help .toc { display: none; } .help { max-width: none; padding: 0; } figure, dt, dd { break-inside: avoid; } h2, h3 { break-after: avoid; } .help img { max-height: 95mm; width: auto; max-width: 100%; } }

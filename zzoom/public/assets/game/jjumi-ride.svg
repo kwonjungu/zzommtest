@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <!-- Cheerful wave motion arcs near Jjumi's raised hand -->
+  <path d="M 192 64 Q 202 76 196 90" fill="none" stroke="#FFD34E" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M 204 68 Q 213 79 207 92" fill="none" stroke="#FFD34E" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Back interior rim of the little wooden boat -->
+  <path d="M 42 148 Q 120 132 198 148 L 190 162 L 50 162 Z" fill="#9A5C28" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- Character: Jjumi riding inside the boat and waving -->
+  <g transform="translate(116 118) scale(0.94)">
+    <!-- Arms -->
+    <g fill="none" stroke="#3B2594" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M -46 8 Q -58 20 -52 34" stroke-width="11"/>
+      <path d="M 46 2 Q 64 -10 68 -32" stroke-width="11"/>
+    </g>
+
+    <!-- Canonical speech-bubble body -->
+    <path d="M 0 -45 C 31 -45 52 -25 52 0 C 52 25 31 45 0 45 C -10 45 -19 43 -27 39 C -35 44 -45 47 -48 44 C -51 41 -48 33 -44 24 C -49 17 -52 9 -52 0 C -52 -25 -31 -45 0 -45 Z" fill="#6D4AE8" stroke="#3B2594" stroke-width="3.8" stroke-linejoin="round"/>
+
+    <!-- Canonical face -->
+    <g>
+      <circle cx="-17" cy="-5" r="5.4" fill="#FFFFFF"/>
+      <circle cx="17" cy="-5" r="5.4" fill="#FFFFFF"/>
+      <path d="M -9 7 Q 0 16 9 7" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+      <circle cx="-29" cy="6" r="5.8" fill="#FFD34E"/>
+      <circle cx="29" cy="6" r="5.8" fill="#FFD34E"/>
+    </g>
+
+    <!-- Canonical yellow pencil -->
+    <g transform="translate(2 -51) rotate(-12)">
+      <path d="M -14 -6 L -18 -6 C -21 -6 -22 -3.5 -22 0 C -22 3.5 -21 6 -18 6 L -14 6 Z" fill="#FFFFFF"/>
+      <rect x="-14" y="-6" width="4" height="12" fill="#3B2594"/>
+      <rect x="-10" y="-6" width="21" height="12" fill="#FFD34E"/>
+      <polygon points="11,-6 22,0 11,6" fill="#FFFFFF"/>
+      <polygon points="17.5,-2.5 22,0 17.5,2.5" fill="#3B2594"/>
+      <path d="M -18 -6 L 11 -6 L 22 0 L 11 6 L -18 6 C -21 6 -22 3.5 -22 0 C -22 -3.5 -21 -6 -18 -6 Z" fill="none" stroke="#3B2594" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <!-- Front rounded wooden boat hull -->
+  <g>
+    <!-- Main hull body -->
+    <path d="M 32 146 Q 120 158 208 146 C 202 188 174 214 120 214 C 66 214 38 188 32 146 Z" fill="#D99348" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+    <!-- Lower keel stripe -->
+    <path d="M 48 186 Q 120 198 192 186 C 180 205 156 214 120 214 C 84 214 60 205 48 186 Z" fill="#B86F2D" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+    <!-- Top wooden gunwale rim -->
+    <path d="M 28 140 Q 120 152 212 140 C 216 140 218 148 212 150 Q 120 162 28 150 C 22 148 24 140 28 140 Z" fill="#F0BE7C" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+    <!-- Center porthole badge -->
+    <circle cx="120" cy="176" r="11" fill="#FFD34E" stroke="#3B2594" stroke-width="3.5"/>
+    <circle cx="120" cy="176" r="4.5" fill="#FBF1D6"/>
+  </g>
+</svg>

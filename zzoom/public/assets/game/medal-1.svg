@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <!-- Ribbon -->
+  <polygon points="24,8 42,8 50,34 34,34" fill="#6D4AE8" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+  <polygon points="72,8 54,8 46,34 62,34" fill="#6D4AE8" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+  <rect x="40" y="28" width="16" height="9" rx="4" fill="#F1EDFF" stroke="#3B2594" stroke-width="3"/>
+
+  <!-- Gold medal disc -->
+  <circle cx="48" cy="60" r="28" fill="#FFD34E" stroke="#3B2594" stroke-width="4"/>
+  <circle cx="48" cy="60" r="21" fill="#FFC83D" stroke="#3B2594" stroke-width="2.5"/>
+
+  <!-- Three white stars (top award) -->
+  <path d="M 48 43 L 50.8 48.7 L 57 49.6 L 52.5 54 L 53.6 60.2 L 48 57.3 L 42.4 60.2 L 43.5 54 L 39 49.6 L 45.2 48.7 Z" fill="#FFFFFF" stroke="#3B2594" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M 36 58.5 L 38.2 63 L 43.2 63.7 L 39.6 67.2 L 40.4 72.1 L 36 69.8 L 31.6 72.1 L 32.4 67.2 L 28.8 63.7 L 33.8 63 Z" fill="#FFFFFF" stroke="#3B2594" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M 60 58.5 L 62.2 63 L 67.2 63.7 L 63.6 67.2 L 64.4 72.1 L 60 69.8 L 55.6 72.1 L 56.4 67.2 L 52.8 63.7 L 57.8 63 Z" fill="#FFFFFF" stroke="#3B2594" stroke-width="2" stroke-linejoin="round"/>
+</svg>
