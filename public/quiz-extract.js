@@ -206,21 +206,27 @@ export async function readPdf(pdfjs, buf) {
 }
 
 // 글자 읽기(OCR)에 보낼 그림 한 장: 사진 파일이면 그대로 줄이고, PDF 면 그 쪽을 그린다. 긴 변 2000px, JPEG(서버 상한 4MB 안)
+let pdfOpen = { file: null, task: null };
 export async function pageImage(file, n, { edge = 2000, quality = 0.85 } = {}) {
   const ext = extOf(file.name);
   let src, w, h;
   if (ext === 'pdf') {
-    const pdfjs = await loadPdfjs();
-    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, ...CMAP });
-    try {
-      const pg = await (await task.promise).getPage(n);
+    // 같은 파일은 한 번만 연다(작은 그림을 쪽마다 그릴 때 매번 다시 읽지 않게, R4 재확인). 다른 파일이 오면 앞 것을 닫는다
+    if (pdfOpen.file !== file) {
+      try { await pdfOpen.task?.destroy(); } catch { /* 무시 */ }
+      const pdfjs = await loadPdfjs();
+      pdfOpen = { file, task: pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, ...CMAP }) };
+    }
+    {
+      const pg = await (await pdfOpen.task.promise).getPage(n);
       const v0 = pg.getViewport({ scale: 1 }), scale = Math.min(3, edge / Math.max(v0.width, v0.height));
       const vp = pg.getViewport({ scale });
       src = document.createElement('canvas'); src.width = Math.ceil(vp.width); src.height = Math.ceil(vp.height);
       const g = src.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, src.width, src.height);
       await pg.render({ canvasContext: g, viewport: vp }).promise;
       w = src.width; h = src.height;
-    } finally { try { await task.destroy(); } catch { /* 무시 */ } }
+      pg.cleanup();
+    }
   } else {
     src = await createImageBitmap(file); w = src.width; h = src.height;
   }

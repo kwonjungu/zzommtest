@@ -200,3 +200,8 @@ test('R4-12: 짧은 답과 보기의 숫자는 따로 정확히 비교한다', (
     assert.ok(!bad(sh('줄기'), '줄기예요'), '숫자 없는 답은 예전대로');
     assert.ok(bad(item({ choices: ['1.5', '15', '2', '3'], answer: '1.5' }), '15'), '보기 고르기도 1.5 와 15 를 가른다');
 });
+
+test('R4 재확인: 숫자 답은 부호와 앞 0 없는 소수까지 값으로 비교한다', () => {
+    const it = (answer) => ({ kind: 'short', question: '?', answer });
+    assert.deepStrictEqual(A.compareAnswers([it('1'), it('5'), it('0.5'), it('1,000')], [{ no: 1, answer: '-1', sure: true }, { no: 2, answer: '.5', sure: true }, { no: 3, answer: '.5', sure: true }, { no: 4, answer: '1000', sure: true }]), [0, 1]);
+});

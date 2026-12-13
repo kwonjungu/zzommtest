@@ -165,11 +165,13 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     // 고치기: 지금 문제 전부(선생님이 직접 쓴 문제 포함)가 나가므로 처음 한 번 확인받는다(R4-04).
     // 기다리는 동안은 문제를 빼거나 고치거나 저장하지 못하게 잠그고, 그래도 문제가 바뀌었으면 늦게 온 답은 버린다(R4-13).
     // 쭈미가 빼자고 한 문제는 적용 전에 확인받는다(R4-08)
-    let told = false, fixing = false;
+    const told = new Set();   // 확인받고 보낸 문제들. 새로 생기거나 되돌린 문제가 있으면 다시 묻는다(R4 재확인)
+    const keyOf = c => JSON.stringify(toAgentItem(c));
+    let fixing = false;
     const fixBtn = agent && btn('쭈미에게 부탁', async () => {
       const want = fix.value.trim(); if (!want || fixing) return;
-      if (!told && !window.confirm(`지금 문제 ${cards.length}개(직접 쓴 문제도 함께)와 부탁하는 말을 Upstage 로 보내 고쳐요. 문제에 학생 이름이나 연락처가 없나요?`)) return;
-      told = true;
+      if (cards.some(c => !told.has(keyOf(c))) && !window.confirm(`지금 문제 ${cards.length}개(직접 쓴 문제도 함께)와 부탁하는 말을 Upstage 로 보내 고쳐요. 문제에 학생 이름이나 연락처가 없나요?`)) return;
+      for (const c of cards) told.add(keyOf(c));
       const sent = draftKey(cards);
       fixing = true; fixBtn.disabled = true; fixBtn.textContent = '고치는 중…'; draw();
       try {
@@ -179,7 +181,7 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
         else {
           const gone = (r.remove || []).filter(no => cards[no - 1]);
           const use = gone.length && !window.confirm(`쭈미가 ${gone.join(', ')}번 문제를 빼자고 해요. 뺄까요?`) ? { ...r, remove: [] } : r;
-          cards = applyRevise(cards, use); keep(); fix.value = ''; toast(r.say);
+          cards = applyRevise(cards, use); for (const c of cards) told.add(keyOf(c)); keep(); fix.value = ''; toast(r.say);
         }
       } catch (e) { if (!dead) toast(errText(e), undefined, { error: true }); }
       fixing = false; fixBtn.disabled = false; fixBtn.textContent = '쭈미에게 부탁';
@@ -441,6 +443,7 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
           if (chosen.has(p.n)) chosen.delete(p.n);
           else if (ocrTargets(pages, chosen).length >= OCR_MAX) return toast(`한 번에 ${OCR_MAX}쪽까지 고를 수 있어요.`);
           else chosen.add(p.n);
+          sure.checked = false;   // 고른 쪽이 바뀌면 다시 확인받는다(R4 재확인)
           b.setAttribute('aria-pressed', String(chosen.has(p.n))); sync();
         } }, img, h('span', {}, `${p.n}쪽`));
         return b;
