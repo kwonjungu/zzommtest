@@ -13,7 +13,7 @@ const norm = s => String(s ?? '').toLowerCase().replace(/\s+/g, '');
 export function distRows(item, answer, dist = {}) {
   if (item.type !== 'short') {
     const opts = item.type === 'mc' ? item.choices.map((t, i) => [String(i), t]) : [['O', 'O'], ['X', 'X']];
-    return opts.map(([k, text]) => ({ key: k, text, n: Number(dist[k]) || 0, right: k === String(answer) }));
+    return opts.map(([k, text], i) => ({ key: k, text, n: Number(dist[Array.isArray(dist) ? i : k]) || 0, right: k === String(answer) }));
   }
   const rights = [answer].flat().map(norm), by = new Map();
   for (const [k, n] of Object.entries(dist)) { const id = rights.includes(norm(k)) ? '#' : norm(k); const r = by.get(id) || { key: id, text: id === '#' ? answerText(item, answer) : k, n: 0, right: id === '#' }; r.n += Number(n) || 0; by.set(id, r); }
@@ -185,16 +185,12 @@ export function mountQuizHost(el, { lid, rid, qid, runId = '', api, onEnd, onRun
       if (!ui.tiles.length) ui.list.replaceWith(ui.list = h('p', { class: 'zq-right' }, '정답 ', h('b', {}, answerText(it, d.answer))));
       if (d.explain) more.append(h('p', { class: 'zq-why' }, d.explain));
       focusTo(go);
+      if (!ui.tiles.length) return;
       const t = await tally();
       if (!t?.dist || stage !== 'done' || last.idx !== d.idx) return;
       const rows = distRows(it, d.answer, t.dist), max = Math.max(1, ...rows.map(r => r.n));
       ui.top.replaceChildren(h('b', {}, topLine(it, rows)), h('span', {}, `${c.answered}명 가운데 ${c.correct}명이 맞혔어요`)); retap(ui.top, 'zq-rise');
-      if (ui.tiles.length) rows.forEach((r, i) => { const x = ui.tiles[i]; x.bar.style.setProperty('--v', r.n / max); x.n.replaceChildren(...[r.right && h('b', {}, '✓ 정답'), h('b', { class: 'is-n' }, `${r.n}명`)].filter(Boolean)); });
-      else {   // 짧은 답은 학생이 쓴 글이라 교실 화면에 바로 띄우지 않고, 눌러야 보인다
-        const other = rows.filter(r => !r.right);
-        if (other.length) { const b = btn('다른 답 보기', () => { b.replaceWith(h('ul', { class: 'zq-others' }, other.slice(0, 8).map(r => h('li', {}, r.text, h('b', {}, `${r.n}명`))))); }); ui.list.after(b); }
-        ui.top.replaceChildren(h('b', {}, `${c.answered}명 가운데 ${c.correct}명이 맞혔어요`));
-      }
+      rows.forEach((r, i) => { const x = ui.tiles[i]; x.bar.style.setProperty('--v', r.n / max); x.n.replaceChildren(...[r.right && h('b', {}, '✓ 정답'), h('b', { class: 'is-n' }, `${r.n}명`)].filter(Boolean)); });
     }
     function finish() { if (stage === 'end') return; stage = 'end'; stopTimer(); summary(); }
     watch(`class_lessons/${lid}/quiz/live`, d => {

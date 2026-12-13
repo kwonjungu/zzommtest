@@ -363,14 +363,7 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     for (const ev of ['dragleave', 'drop']) zone.addEventListener(ev, () => zone.classList.remove('is-over'));
     zone.addEventListener('drop', e => { const x = e.dataTransfer?.files?.[0]; if (x) { e.preventDefault(); take(x); } });
 
-    async function call(body) {
-      try { return await api.quizGenerate(rid, body, grade, [...kinds], { confirmed: true, count: want }); }
-      catch (e) {
-        // api.quizGenerate 가 확인 표시(confirmed)를 싣지 않는 판이면, 선생님이 확인 칸을 누른 것이 맞으므로 실어서 다시 부른다
-        if (e.code !== 'confirm_required') throw e;
-        return api.teacherCall('POST', `/rooms/${encodeURIComponent(rid)}/quiz/generate`, { text: body, grade, kinds: [...kinds], count: want, confirmed: true });
-      }
-    }
+    const call = body => api.quizGenerate(rid, body, grade, [...kinds], { confirmed: true, count: want });
     async function generate() {
       if (busy || make.disabled) return;
       busy = true; ready();

@@ -124,7 +124,7 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
         it.explain && h('p', { class: 'zq-hint' }, it.explain)].filter(Boolean));
     };
     paint();
-    if (run.mode === 'live' && !dist && tallyOn && p.n) {
+    if (run.mode === 'live' && (it.type === 'mc' || it.type === 'ox') && !dist && tallyOn && p.n) {
       tallies[i] = null;
       try { const t = await api.teacherCall('GET', `/rooms/${encodeURIComponent(rid)}/quizzes/${encodeURIComponent(qid)}/runs/${encodeURIComponent(runId)}/tally?idx=${i}`); tallies[i] = t.dist; if (!dead && pick === 'q' + i) { dist = t.dist; paint(); } }
       catch (e) { if (e.status === 404) tallyOn = false; }

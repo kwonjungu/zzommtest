@@ -135,18 +135,5 @@ test('꾸러미마다 지금 할 일', async () => {
     assert.strictEqual(stageOf({ items: [{ checked: false }] }, { status: 'closed' }), 'check'); assert.strictEqual(stageOf({ items: [MC] }, null), 'give');
     assert.strictEqual(stageOf({ items: [MC] }, { status: 'open' }), 'open'); assert.strictEqual(stageOf({ items: [MC] }, { status: 'closed' }), 'done');
 });
-test('응답 수와 분포 길: 낸 답만 세고 식별자는 내보내지 않는다', async () => {
-    const express = require('express');
-    const { tallyRouter } = require('../scripts/dev-quiz');
-    const { ballotKey } = require('../lib/quiz');
-    const { createFakeFb } = require('./fakes/fake-fb'), { createFakeRedis } = require('./fakes/fake-redis'), { createFakeAuth } = require('./fakes/fake-auth');
-    const rid = 'rabcdefghijk1', qid = 'qabcdefghijk1', runId = 'nabcdefghijk1', fb = createFakeFb(), redis = createFakeRedis();
-    fb.docs.set(`class_rooms/${rid}`, { owner: 'u1' }); fb.docs.set(`class_rooms/${rid}/quizzes/${qid}/runs/${runId}`, { count: 1 });
-    await redis.hset(ballotKey(rid, qid, runId, 0), { '#end': '9', 's:a': 'req111|5|1|2', 's:b': 'req222|5|2|2' });
-    const srv = express().use('/api', tallyRouter({ fb, redis, auth: createFakeAuth({ fb }) })).listen(0);
-    try {
-        const u = `http://127.0.0.1:${srv.address().port}/api/rooms/${rid}/quizzes/${qid}/runs/${runId}/tally?idx=0`;
-        assert.deepStrictEqual(await (await fetch(u, { headers: { 'X-Test-Teacher': 'u1' } })).json(), { idx: 0, answered: 2, dist: { 2: 2 } });
-        assert.notStrictEqual((await fetch(u)).status, 200);
-    } finally { srv.close(); }
-});
+// 응답 수와 분포 길은 이제 서버(lib/quiz.js)에 있고 시험은 tests/quiz.test.js 에 있다
+

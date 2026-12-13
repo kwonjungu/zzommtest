@@ -1,39 +1,18 @@
 'use strict';
 // 퀴즈 화면 점검용 흉내 서버. dev-fake.js 에 퀴즈 서버(lib/quiz, lib/quiz-gen)와 점검 쪽을 더해 띄운다(CLASS_FEATURES=quiz 를 켠 것과 같다).
-// 사용: node scripts/dev-quiz.js [포트, 기본 3326] [--no-tally] [--no-ai]
+// 사용: node scripts/dev-quiz.js [포트, 기본 3326] [--no-ai]
 //   /dev/quiz.html#teacher                선생님: 만들기와 진행
 //   /dev/quiz.html#student=<코드>&<별명>   학생: 풀기
 //   /dev/quiz.html#course (수업 안), #home (수업 밖)   퀴즈 홈, 결과
 //   /dev/quiz.html#cards                  낱말 카드
 // AI 는 부르지 않는다. 넣은 글에서 문장을 골라 만든 가짜 응답을 lib/quiz-gen.js 의 fetch 자리에 넣는다.
-// tallyRouter 는 서버에 아직 없는 '응답 수와 보기별 분포' 길이다. lib/quiz.js 에 그대로 옮길 수 있게 썼다.
 const path = require('node:path');
 const Module = require('node:module');
 const express = require('express');
-const U = require('../lib/shared/util');
 const quiz = require('../lib/quiz'), gen = require('../lib/quiz-gen'), rooms = require('../lib/rooms');
 
 const flags = new Set(process.argv.filter(a => a.startsWith('--')));
 const port = process.argv.slice(2).find(a => /^\d+$/.test(a)) || '3326';
-
-// 교사: 지금 문항에 몇 명이 무엇을 냈는지. 원표(Redis)를 읽기만 한다. 짧은 답은 낸 글 그대로라 교사에게만 준다
-function tallyRouter({ fb, redis, auth }) {
-    const r = express.Router();
-    r.get('/rooms/:rid/quizzes/:qid/runs/:runId/tally', auth.teacher(), auth.ownRoom(), async (req, res, next) => {
-        try {
-            const { rid, qid, runId } = req.params, idx = Number(req.query.idx);
-            U.check(U.ID_RE.test(qid) && U.ID_RE.test(runId), 404, 'not_found', '회차가 없습니다.');
-            const run = await fb.get(`class_rooms/${rid}/quizzes/${qid}/runs/${runId}`);
-            U.check(run, 404, 'not_found', '회차가 없습니다.');
-            U.check(Number.isInteger(idx) && idx >= 0 && idx < run.count, 400, 'bad_idx', '문항 번호가 올바르지 않습니다.');
-            const all = (await redis.hgetall(quiz.ballotKey(rid, qid, runId, idx))) || {}, dist = {};
-            let answered = 0;
-            for (const [f, v] of Object.entries(all)) { const p = f.startsWith('s:') ? quiz.parseVal(v) : null; if (p) { answered++; dist[p.ans] = (dist[p.ans] || 0) + 1; } }
-            res.json({ idx, answered, dist });
-        } catch (e) { next(e); }
-    });
-    return r;
-}
 
 // 가짜 Solar: 넣은 글의 문장을 근거로 종류마다 문항을 만든다
 async function fakeSolar(url, { body }) {
@@ -97,14 +76,13 @@ rooms.createRouter = deps => {
     const r = express.Router();
     r.use(roomsRouter(deps));
     r.use(quiz.createRouter(deps));
-    // 문항 난이도(level)와 생활 예시(everyday)는 서버에 막 더해지는 칸이다. 이 가지의 서버가 아직 주지 않으면 흉내 낸다
+    // 가짜 생성 응답에 난이도와 생활 예시를 더해 확인 화면을 점검한다
     r.post('/rooms/:rid/quiz/generate', (req, res, next) => {
         const json = res.json.bind(res), lv = ['쉬움', '보통', '도전'];
         res.json = b => json(b && b.items ? { ...b, items: b.items.map((it, i) => ({ level: lv[i % 3], everyday: i === 2, ...it })) } : b);
         next();
     });
     if (!flags.has('--no-ai')) r.use(gen.createRouter({ ...deps, env: { ...process.env, UPSTAGE_API_KEY: 'fake' }, fetchImpl: fakeSolar }));
-    if (!flags.has('--no-tally')) r.use(tallyRouter(deps));
     return r;
 };
 const load = Module._load;   // express 를 만드는 순간 점검 쪽을 먼저 붙인다
@@ -122,4 +100,3 @@ Module._load = function (id, ...rest) {
     }, real);
 };
 if (require.main === module) { process.argv[2] = port; require('./dev-fake.js'); }
-module.exports = { tallyRouter };

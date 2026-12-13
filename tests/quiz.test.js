@@ -6,6 +6,7 @@ const express = require('express');
 const { createFakeFb } = require('./fakes/fake-fb');
 const { createFakeRedis } = require('./fakes/fake-redis');
 const { createFakeAuth } = require('./fakes/fake-auth');
+const { createAuth, CONSENT_VER } = require('../lib/auth');
 const { createRouter, keyKey, ballotKey, LIMIT, CLAIM_MS = 30000 } = require('../lib/quiz');
 const { assertLessonWritable, AUTO_CLOSE_MS } = require('../lib/lessons');
 
@@ -17,7 +18,7 @@ const ITEMS = [
     { type: 'short', q: '변이 다섯 개인 도형', answer: ['오각형'], explain: '', evidence: '변이 다섯 개면 오각형', checked: true }
 ];
 
-async function setup() {
+async function setup({ checkTeacherConsent = false } = {}) {
     let t = Date.UTC(2026, 11, 14, 0, 0, 0);
     const clock = { now: () => t, add: ms => { t += ms; } };
     const fb = createFakeFb({ now: clock.now }), redis = createFakeRedis();
@@ -27,18 +28,24 @@ async function setup() {
     fb.docs.set(`class_rooms/${RID}/seats/4`, { nick: '거북' });
     fb.docs.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: { 3: { ver: 1, sid: S3 }, 4: { ver: 1, sid: S4 } } });
     fb.docs.set(`class_lessons/${LID}`, { rid: RID, status: 'live', page: 1, openedAt: t, closeAt: t + AUTO_CLOSE_MS });
+    const auth = createFakeAuth({ fb });
+    if (checkTeacherConsent) {
+        fb.docs.set('class_teachers/u1', { consentVer: CONSENT_VER });
+        const { teacher, ownRoom } = createAuth({ fb, redis, google: { verify: async uid => ({ uid }) } });
+        Object.assign(auth, { teacher, ownRoom });
+    }
     const app = express();
-    app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), lessonGuard: assertLessonWritable, now: clock.now }));
+    app.use('/api', createRouter({ fb, redis, auth, lessonGuard: assertLessonWritable, now: clock.now }));
     app.use((err, req, res, next) => res.status(500).json({ error: 'internal' }));   // 운영 server.js 공통 처리기 흉내
     const srv = app.listen(0);
     const base = `http://127.0.0.1:${srv.address().port}/api`;
     const call = async (method, path, body, who) => {
         const h = { 'Content-Type': 'application/json' };
-        if (who && who.t) h['X-Test-Teacher'] = who.t;
+        if (who && who.t) h[checkTeacherConsent ? 'Authorization' : 'X-Test-Teacher'] = checkTeacherConsent ? `Bearer ${who.t}` : who.t;
         if (who && who.s) h['X-Test-Student'] = who.s;
         const r = await fetch(base + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
         const text = await r.text();
-        return { status: r.status, body: text ? JSON.parse(text) : null, raw: text };
+        return { status: r.status, body: text ? JSON.parse(text) : null, raw: text, headers: r.headers };
     };
     return { fb, redis, clock, call, close: () => srv.close() };
 }
@@ -457,6 +464,100 @@ test('T02: 문항 만들기(quiz-gen) 형식(mc4, question, 정답 글, 낱말 �
 const act = (qid, runId, what) => `/rooms/${RID}/quizzes/${qid}/runs/${runId}/${what}`;
 const stuP = (qid, runId, sid) => `${runP(qid, runId)}/students/${sid}`;
 const tick = ms => new Promise(r => setTimeout(r, ms));
+
+test('집계는 동의한 반 주인만 마감 전후에 볼 수 있고 보기 순서로 응답 수를 돌려준다', async () => {
+    const c = await setup({ checkTeacherConsent: true });
+    try {
+        const qid = await makeQuiz(c), runId = await liveRun(c, qid);
+        const tally = (idx, who = T1) => c.call('GET', act(qid, runId, `tally${idx === undefined ? '' : `?idx=${idx}`}`), null, who);
+        assert.strictEqual((await tally(0, st(3, S3))).status, 401);
+        assert.strictEqual((await tally(0, T2)).body.error, 'not_owner');
+        c.fb.docs.set('class_teachers/u1', { consentVer: 0 });
+        assert.strictEqual((await tally(0)).body.error, 'consent_required');
+        c.fb.docs.set('class_teachers/u1', { consentVer: CONSENT_VER });
+        for (const idx of [undefined, '', 3, -1, 0.5, '0&idx=1']) assert.strictEqual((await tally(idx)).body.error, 'bad_idx');
+        assert.deepStrictEqual((await tally(0)).body, { answered: 0, dist: [0, 0, 0] });
+        await c.call('POST', act(qid, runId, 'next'), { from: -1 }, T1);
+        const send = (idx, answer, no, sid) => c.call('POST', ans(qid, runId), { idx, answer, reqId: `tally-${idx}-${no}` }, st(no, sid));
+        assert.strictEqual((await send(0, 2, 3, S3)).status, 200);
+        assert.strictEqual((await send(0, 2, 3, S3)).body.again, true);
+        assert.strictEqual((await send(0, 2, 4, S4)).status, 200);
+        assert.deepStrictEqual((await tally(0)).body, { answered: 2, dist: [0, 0, 2] });
+        await c.call('POST', act(qid, runId, 'reveal'), {}, T1);
+        assert.deepStrictEqual((await tally(0)).body, { answered: 2, dist: [0, 0, 2] });
+        await c.call('POST', act(qid, runId, 'next'), { from: 0 }, T1);
+        assert.strictEqual((await send(1, 'X', 3, S3)).status, 200);
+        assert.deepStrictEqual((await tally(1)).body, { answered: 1, dist: [0, 1] });
+        await c.call('POST', act(qid, runId, 'next'), { from: 1 }, T1);
+        assert.strictEqual((await send(2, '오각형', 3, S3)).status, 200);
+        assert.deepStrictEqual((await tally(2)).body, { answered: 1, dist: [] });
+    } finally { c.close(); }
+});
+
+test('교사 집계는 분당 120번까지 허용한다', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await selfRun(c, qid);
+        const tally = () => c.call('GET', act(qid, runId, 'tally?idx=0'), null, T1);
+        for (let i = 0; i < 120; i++) assert.strictEqual((await tally()).status, 200);
+        const limited = await tally();
+        assert.strictEqual(limited.status, 429);
+        assert.strictEqual(limited.headers.get('Retry-After'), '60');
+        c.clock.add(60000);
+        assert.strictEqual((await tally()).status, 200);
+    } finally { c.close(); }
+});
+
+test('원본은 난이도와 생활 예시를 보존하고 학생이 읽는 문항에는 넣지 않는다', async () => {
+    const c = await setup();
+    try {
+        const items = [
+            { ...ITEMS[0], level: '쉬움', everyday: true },
+            { ...ITEMS[1], level: '보통', everyday: false },
+            { ...ITEMS[2], level: '없는 난이도', everyday: 'true' }
+        ];
+        const qid = await makeQuiz(c, items);
+        const fields = ['level', 'everyday'];
+        const saved = () => c.fb.docs.get(quizP(qid)).items.map(it => Object.entries(it).filter(([k]) => fields.includes(k)));
+        assert.deepStrictEqual(saved(), [[['level', '쉬움'], ['everyday', true]], [['level', '보통'], ['everyday', false]], []]);
+        items[0].level = '도전';
+        const edited = await c.call('PUT', `/rooms/${RID}/quizzes/${qid}`, { items }, T1);
+        assert.strictEqual(edited.status, 200);
+        assert.deepStrictEqual(saved()[0], [['level', '도전'], ['everyday', true]]);
+        const self = await selfRun(c, qid), live = await liveRun(c, qid);
+        assert.deepStrictEqual(c.fb.docs.get(runP(qid, self)).items[0], { type: 'mc', q: ITEMS[0].q, choices: ITEMS[0].choices });
+        await c.call('POST', act(qid, live, 'next'), { from: -1 }, T1);
+        assert.deepStrictEqual(c.fb.docs.get(`class_lessons/${LID}/quiz/live`).item, { type: 'mc', q: ITEMS[0].q, choices: ITEMS[0].choices });
+    } finally { c.close(); }
+});
+
+test('실시간과 각자 풀기 마감에 정답률을 저장하고 무효 문항은 제외한다', async () => {
+    const c = await setup();
+    try {
+        for (const mode of ['live', 'self']) {
+            const qid = await makeQuiz(c, ITEMS.slice(0, 2));
+            const runId = mode === 'live' ? await liveRun(c, qid) : await selfRun(c, qid);
+            const next = from => c.call('POST', act(qid, runId, 'next'), { from }, T1);
+            const send = (idx, answer, no, sid) => c.call('POST', ans(qid, runId), { idx, answer, reqId: `stats-${idx}-${no}` }, st(no, sid));
+            if (mode === 'live') assert.strictEqual((await next(-1)).status, 200);
+            assert.strictEqual((await send(0, 1, 3, S3)).status, 200);
+            assert.strictEqual((await send(0, 0, 4, S4)).status, 200);
+            if (mode === 'live') assert.strictEqual((await next(0)).status, 200);
+            assert.strictEqual((await send(1, 'O', 3, S3)).status, 200);
+            const run = () => c.fb.docs.get(runP(qid, runId));
+            assert.ok(!('stats' in run()));
+            const closed = mode === 'live' ? await next(1) : await c.call('POST', act(qid, runId, 'reveal'), {}, T1);
+            assert.strictEqual(closed.status, 200);
+            assert.strictEqual(run().status, 'closed');
+            assert.deepStrictEqual(run().stats, { answered: 3, correctRate: 2 / 3 });
+            assert.strictEqual((await c.call('POST', act(qid, runId, 'void'), { idx: 1 }, T1)).status, 200);
+            assert.deepStrictEqual(run().stats, { answered: 2, correctRate: 0.5 });
+            assert.strictEqual((await c.call('POST', act(qid, runId, 'void'), { idx: 0 }, T1)).status, 200);
+            assert.deepStrictEqual(run().stats, { answered: 0, correctRate: null });
+            c.clock.add(1000);
+        }
+    } finally { c.close(); }
+});
 // 한 번만 실패하는 결과 문서 저장
 function failResultOnce(c, path) {
     let left = 1;

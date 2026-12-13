@@ -76,11 +76,13 @@ export function mountCourseware(el, { rid, room, api, lid = '', onPlay }) {
       if (stop) return;
       const run = d[0] ? { ...d[0], runId: d[0].id } : null;
       runs.set(id, run); again();
-      if (!run || at === run.runId + run.status + (run.voided || []).length) return;
-      at = run.runId + run.status + (run.voided || []).length;
+      if (!run) return;
+      const rev = [run.runId, run.status, (run.voided || []).length, run.stats?.answered, run.stats?.correctRate].join(':');
+      if (at === rev) return;
+      at = rev;
       offSt?.(); offSt = null;
       // 정답률: 서버가 회차에 적어 주면(stats) 그것을, 없으면 학생 결과를 읽어 센다. 끝난 회차는 한 번만 읽는다
-      if (run.stats?.n) { rates.set(run.runId, Math.round(run.stats.ok / run.stats.n * 100)); return again(); }
+      if (run.stats) { rates.set(run.runId, run.stats.answered ? Math.round(run.stats.correctRate * 100) : null); return again(); }
       if (run.status !== 'open' && rates.has(run.runId)) return;
       let once = false, off = null;
       api.watchQuery(`${path}/${run.runId}/students`, {}, s => { if (stop) return; rates.set(run.runId, classRate(run, gridOf(run, s))); again(); if (run.status !== 'open') { once = true; off?.(); } }, () => {})
