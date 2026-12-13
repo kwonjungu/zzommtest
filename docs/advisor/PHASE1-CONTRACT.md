@@ -17,7 +17,7 @@
 - `auth.teacher()` 미들웨어: 헤더 `Authorization: Bearer <구글 ID 토큰>` 검증 후 `req.teacher = { uid }`
 - `auth.ownRoom()` 미들웨어(teacher 뒤): `:rid` 반의 주인인지 확인, `req.room = 반 문서`
 - `auth.student()` 미들웨어: 헤더 `X-Class-Pass: <pt>` 검증(Redis class:pt:<sha256>, 권한 문서 ver 일치, 막힘 아님) 후 `req.student = { rid, no, sid, ver }`
-- 시험용 tests/fakes/fake-auth.js(실행자가 이미 만듦): 헤더 `X-Test-Teacher: <uid>` 와 `X-Test-Student: <rid>:<no>:<sid>:<ver>` 를 그대로 믿는다. ownRoom 은 fb 의 class_rooms/<rid>.owner 와 uid 를 견준다
+- 시험용 tests/fakes/fake-auth.js(실행자가 이미 만듦): 헤더 `X-Test-Teacher: <uid>` 와 `X-Test-Student: <rid>:<no>:<sid>:<ver>` 를 그대로 믿는다. ownRoom 은 fb 의 class_rooms/<rid>.owner 와 uid 를 비교한다
 
 ## 데이터(설계서 6장, 바꾸지 말 것)
 - class_teachers/{uid}: {name, consentVer, consentAt, lastLoginAt}

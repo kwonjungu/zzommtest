@@ -1,4 +1,6 @@
 // 작은 화면 도구: 요소 만들기, 알림, 화면 바꾸기. 외부 라이브러리 없음.
+// 단추 앞 그림(장식이라 화면 읽기 프로그램에는 안 들린다)
+export const icon = n => h('img', { class: 'ic', src: `/assets/theme/ic-${n}.svg`, alt: '', 'aria-hidden': 'true' });
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {

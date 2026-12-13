@@ -2,12 +2,11 @@
 // - 과목 탭을 누르면 선생님만 그 과목을 본다. 학생 화면은 「띄우기」를 눌러야 바뀐다(아스트라 D-D2-2).
 // - 수업 내용(문서, 질문, 빈 칠판)은 언제든 더한다. 이전과 다음은 학생이 보는 과목 안에서만 움직인다.
 // - 수업 문서(step, stepVer)는 듣고, 순서(plan, 교사만)는 서버에서 받는다. 데이터 모양은 lib/plan.js.
-import { h, toast, errText } from './ui.js';
+import { h, icon, toast, errText } from './ui.js';
 import * as api from './api.js';
 import { mountTeacherQuestion } from './teacher-question.js';
 
 const SUBJECTS = ['국어', '수학', '사회', '과학', '영어', '음악', '미술', '체육', '창체'];
-const icon = n => h('img', { class: 'ic', src: `/assets/theme/ic-${n}.svg`, alt: '', 'aria-hidden': 'true' });
 
 export function mountRunBar({ lid }) {
   const host = document.querySelector('.lesson');

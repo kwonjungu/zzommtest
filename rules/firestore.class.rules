@@ -2,7 +2,7 @@
     // 이 블록은 rules/merge.js 가 AIroom firestore.zzoom.rules 의 documents 안, 쭘 블록 뒤에 넣는다. 쭘 블록은 건드리지 않는다.
     // 쓰기는 모두 서버(Admin SDK, 규칙 우회)만 한다. 브라우저는 맞춤 토큰 클레임으로 읽기만 한다.
     // 클레임(lib/shared/tokens.js): cl==1, role('teacher'|'student'), rid, until(ms), 학생은 no, sid, ver, 수업 토큰은 lid.
-    // 학생의 모든 읽기는 권한 문서 class_rooms/{rid}/access/now 를 get() 한 번으로 견준다(설계서 5-3, 어드바이저 D-02-1):
+    // 학생의 모든 읽기는 권한 문서 class_rooms/{rid}/access/now 를 get() 한 번으로 비교한다(설계서 5-3, 어드바이저 D-02-1):
     //   좌석 ver 와 sid 가 토큰과 같아야 하고(퇴장, 코드 새로 뽑기, 번호 넘기기 바로 막힘),
     //   수업 자료는 liveLid 가 경로의 lid 와 같아야 한다(손으로 닫으면 바로 막힘, 자동 닫기는 토큰 until).
     // 같은 요청 안에서 acc() 를 여러 번 불러도 같은 문서라 읽기 1건만 과금된다.

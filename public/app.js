@@ -12,6 +12,7 @@ function home() {
     return h('div', { class: 'who-box' }, b, h('a', { class: 'help-link who-help', href: `/help/${who}.html` }, `${name} 사용 방법`));
   };
   show(h('section', { class: 'section entry-home' },
+    h('img', { class: 'jjumi', src: '/assets/theme/jjumi-hello.svg', alt: '' }),
     h('h1', {}, '학생인가요, 선생님인가요?'),
     h('div', { class: 'who-list' },
       pick('student', '학생', '코드로 들어가기', 'btn-primary'),

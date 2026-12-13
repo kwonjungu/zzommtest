@@ -20,7 +20,7 @@
 - 13장: 결정 질문 대신 **기본값으로 정함**(lib/class 새 폴더로 서버 분리, /class, 보관 반 자료 학년도 끝·수업 자료 30일, 자동 닫기 3시간, 마우스+손가락, 운영 브랜치에서 새 브랜치)
 
 ## 2차 초안(2026-12-12, 쭘 코드 대조)
-lib/zzoom/routes.js, public/zzoom/api.js, firestore.rules 와 견줘 고친 것:
+lib/zzoom/routes.js, public/zzoom/api.js, firestore.rules 와 비교해 고친 것:
 - 5-1 교사 확인: 학교 접근 코드는 공용이라 선생님을 못 가림, 쭘 creator 는 토큰 해시(12시간)라 1년짜리 반에 못 씀 → 반마다 교사 코드(PBKDF2)
 - 5-2 반 코드: 소금 친 해시로는 코드로 반을 못 찾음 → 앱이 6자리(헷갈리는 글자 뺌) 생성 + HMAC 색인 class:code:{HMAC}. 출입증 두 겹(pt 12시간, Firebase 토큰 1시간·50분 갱신)
 - 6장 각자 그리기: 같은 strokes 모음이면 규칙이 못 걸러 남의 판서가 읽힘 → mine/{no}/strokes 하위 모음

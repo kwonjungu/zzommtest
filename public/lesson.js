@@ -2,7 +2,7 @@
 // startHeartbeat)를 이 파일의 접착 코드(mountBoard, mountSeats, mountStudentBar)로 붙인다.
 // 두 모듈을 불러오지 못해도 틀은 뜨고 그 자리에 안내만 보인다.
 //   ctx = { role:'teacher'|'student', rid, lid, no?, sid?, room, lesson(지금 수업 문서), api(이 앱의 api.js), onLesson(fn) }
-import { h, show, toast, topRight, kstText, errText } from './ui.js';
+import { h, icon, show, toast, topRight, kstText, errText } from './ui.js';
 
 const listeners = new Set();
 let current = null;   // 지금 수업 문서
@@ -41,7 +41,7 @@ async function mountBoard(el, ctx) {
   let mainList = [], shownList = [];
   let offMain = null, offPage = null, offShown = null;
   let sub = '';               // 지금 구독 열쇠(바뀔 때만 다시 구독)
-  let subGen = 0;             // 구독을 새로 열 때마다 오르는 번호. 열쇠 글자만 견주면 1쪽, 2쪽, 1쪽으로 돌아왔을 때 앞 구독이 남는다(F-8)
+  let subGen = 0;             // 구독을 새로 열 때마다 오르는 번호. 열쇠 글자만 비교하면 1쪽, 2쪽, 1쪽으로 돌아왔을 때 앞 구독이 남는다(F-8)
   let bgKey = '', bgUrl = '', bgGen = 0, bgFails = 0;  // 바탕 쪽 그림(자료). 불러오는 중에 쪽이 바뀌면 늦게 온 그림은 버린다
 
   // 묶음의 범위는 그린 순간 값(meta.scope)으로 보낸다. 지금 mine 값을 쓰면 모드가 바뀌는 사이 각자 획이 함께로 갈 수 있다(D-T01-3).
@@ -95,7 +95,7 @@ async function mountBoard(el, ctx) {
   gridBtn.addEventListener('click', () => { const on = gridBtn.getAttribute('aria-pressed') !== 'true'; gridBtn.setAttribute('aria-pressed', String(on)); board.setGrid(on); });
   const fillBtn = h('button', { class: 'btn-plain tool', type: 'button', 'aria-pressed': 'false' }, '채우기');
   fillBtn.addEventListener('click', () => { fill = fillBtn.getAttribute('aria-pressed') !== 'true'; fillBtn.setAttribute('aria-pressed', String(fill)); board.setTool({ fill }); });
-  const clearBtn = h('button', { class: 'btn-ghost tool', type: 'button' }, '쪽 지우기');
+  const clearBtn = h('button', { class: 'btn-ghost tool', type: 'button' }, icon('trash'), '쪽 지우기');
   clearBtn.addEventListener('click', async () => {
     if (!window.confirm(mine ? '내 쪽을 모두 지울까요?' : '이 쪽의 판서를 모두 지울까요?')) return;
     try {
@@ -118,7 +118,7 @@ async function mountBoard(el, ctx) {
     try { if (isT) await api.teacherCall('DELETE', path); else await api.studentCall('DELETE', path + (mine ? '?mine=1' : '')); }
     catch (e) { if (e.status !== 404) { gone.delete(id); render(); throw e; } }
   }
-  const undoBtn = h('button', { class: 'btn-plain tool', type: 'button', title: '내가 그린 마지막 선을 지워요' }, '되돌리기');
+  const undoBtn = h('button', { class: 'btn-plain tool', type: 'button', title: '내가 그린 마지막 선을 지워요' }, icon('undo'), h('span', { class: 'tool-name' }, '되돌리기'));
   let undoing = false;
   undoBtn.addEventListener('click', async () => {
     if (undoing) return;
@@ -134,7 +134,7 @@ async function mountBoard(el, ctx) {
       await removeStroke(id);
     } catch (e) { toast(errText(e)); } finally { undoing = false; }
   });
-  const eraseBtn = h('button', { class: 'btn-plain tool', type: 'button', 'aria-pressed': 'false', title: '선을 문지르면 그 선이 지워져요' }, '지우개');
+  const eraseBtn = h('button', { class: 'btn-plain tool', type: 'button', 'aria-pressed': 'false', title: '선을 문지르면 그 선이 지워져요' }, icon('eraser'), h('span', { class: 'tool-name' }, '지우개'));
   eraseBtn.addEventListener('click', () => { pick(eraseBtn, {}); erasing = true; canvas.classList.add('erasing'); });
   const near = (px, py, pts, a, lim) => {   // 점과 꺾은선 사이 거리(폭을 1로 본 길이)
     for (let i = 0; i < pts.length; i++) {
@@ -167,7 +167,7 @@ async function mountBoard(el, ctx) {
 
   // 도형과 모눈은 접어 둔다: 자료가 크게 보이는 것이 먼저(docs/MVP.md)
   const more = h('div', { class: 'tool-more', hidden: true }, ...shapeBtns, gridBtn, fillBtn);
-  const moreBtn = h('button', { class: 'btn-plain tool', type: 'button', 'aria-expanded': 'false' }, '도형');
+  const moreBtn = h('button', { class: 'btn-plain tool', type: 'button', 'aria-expanded': 'false' }, icon('shape'), h('span', { class: 'tool-name' }, '도형'));
   moreBtn.addEventListener('click', () => { more.hidden = !more.hidden; moreBtn.setAttribute('aria-expanded', String(!more.hidden)); });
   tools.append(...penBtns, ...hlBtns, eraseBtn, undoBtn, moreBtn, clearBtn, lockNote, more);
   pick(penBtns[2], { tool: 'pen', color: PALETTE.pen[2], w: 0.004 });
@@ -180,7 +180,7 @@ async function mountBoard(el, ctx) {
     const cur = mainList.filter(s => (Number(s.epoch) || 0) === epoch && !gone.has(s.id));
     board.setStrokes([...cur, ...extra]);
   }
-  // 구독 번호를 견줘 늦게 도착한 해제 함수는 바로 부른다(감사 F-8: SDK 로드 중 쪽이 두 번 바뀌면 옛 구독이 수업 끝까지 남던 것)
+  // 구독 번호를 비교해 늦게 도착한 해제 함수는 바로 부른다(감사 F-8: SDK 로드 중 쪽이 두 번 바뀌면 옛 구독이 수업 끝까지 남던 것)
   const keep = (gen, off, set) => { if (gen !== subGen || destroyed) { try { off?.(); } catch { /* 무시 */ } return; } set(off); };
   let destroyed = false;
   function resubscribe() {
@@ -224,7 +224,7 @@ async function mountBoard(el, ctx) {
     if ((v === 'fail') !== (was === 'fail')) ctx.onView?.();   // 못 받거나 다시 받았을 때만 바로 알린다
   }
   async function loadBackground() {
-    // 빈 수업의 1쪽과 자료를 띄운 1쪽은 번호가 같다. 공개 여부까지 견줘야 자료를 올린 뒤 그림을 받는다
+    // 빈 수업의 1쪽과 자료를 띄운 1쪽은 번호가 같다. 공개 여부까지 비교해야 자료를 올린 뒤 그림을 받는다
     const open = Array.isArray(lesson?.revealed) && lesson.revealed.includes(page);
     const key = `${lid}:${page}:${open}`;
     if (key === bgKey) return;
@@ -297,6 +297,18 @@ async function mountSeats(el, ctx) {
   el.replaceChildren(head, grid);
   let people = {}, hands = [], nicks = {};
   const offs = [];
+  // 학생 풀이 보기(각자 그리기): 학생들 판서를 12칸씩 한꺼번에
+  let monitor = null;
+  const showSid = async sid => { await api.showStudent(lid, sid, drawPage(ctx.lesson)); await api.lessonState(lid, { shownSid: sid }); };
+  const hideSid = async () => { await api.hideStudent(lid); await api.lessonState(lid, { shownSid: '' }); };
+  const watchBtn = h('button', { class: 'btn-plain watch-btn', type: 'button' }, '학생 풀이 보기');
+  el.prepend(watchBtn);
+  watchBtn.addEventListener('click', async () => {
+    try {
+      const { openMonitor } = await import('./monitor.js');
+      monitor?.close(); monitor = openMonitor({ lid, rid: ctx.rid, seats: Number(room.seats) || 0, api, getLesson: () => ctx.lesson, onLesson: ctx.onLesson, onShow: (no, sid) => showSid(sid), onHide: hideSid });
+    } catch (e) { toast(errText(e)); }
+  });
   // 학생 화면은 저절로 따라오지만 쪽 소식은 1분에 한 번 온다. 쪽을 넘긴 뒤 새 소식이 오기 전에는 '다른 쪽'으로 세지 않는다
   let pageNow = null, seenAtTurn = {};
   function current() {
@@ -327,8 +339,8 @@ async function mountSeats(el, ctx) {
     const act = (label, cls, fn) => h('button', { class: cls, type: 'button', onclick: async () => { menu.close(); try { await fn(); } catch (e) { toast(errText(e)); } } }, label);
     menu.replaceChildren(h('h2', {}, `${no}번 ${nicks[no] || ''}`),
       l.mode !== 'mine' || !p?.sid ? '' : shown
-        ? act('판서 띄우기 내리기', 'btn-plain', async () => { await api.hideStudent(lid); await api.lessonState(lid, { shownSid: '' }); })
-        : act('이 학생 판서를 모두에게 띄우기', 'btn-primary', async () => { await api.showStudent(lid, p.sid, drawPage(l)); await api.lessonState(lid, { shownSid: p.sid }); }),
+        ? act('판서 띄우기 내리기', 'btn-plain', hideSid)
+        : act('이 학생 판서를 모두에게 띄우기', 'btn-primary', () => showSid(p.sid)),
       act('수업에서 내보내기', 'btn-warn', async () => {
         if (!window.confirm(`${no}번을 수업에서 바로 내보낼까요? 이 코드로는 24시간 동안 들어올 수 없어요.`)) return;
         await api.kickSeat(ctx.rid, no); toast(`${no}번을 내보냈어요.`);
@@ -337,7 +349,7 @@ async function mountSeats(el, ctx) {
     menu.showModal();
   });
   draw();
-  return { destroy() { clearInterval(tick); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };
+  return { destroy() { monitor?.close(); clearInterval(tick); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };
 }
 
 // ---- 학생 아래 막대: 접속 신호와 손들기 ----
@@ -354,14 +366,14 @@ async function mountStudentBar(el, ctx) {
   });
   ctx.onView = () => hb.beat();
   let up = false;
-  const hand = h('button', { class: 'btn-primary hand-btn', type: 'button' }, '✋ 손들기');
+  const hand = h('button', { class: 'btn-primary hand-btn', type: 'button' }, '손들기');
   hand.addEventListener('click', async () => {
     hand.disabled = true;
     try { await api.studentCall('POST', `${path}/hand`, { up: !up }); }
     catch (e) { toast(errText(e)); }
     finally { hand.disabled = false; }
   });
-  const setUp = v => { up = v; hand.textContent = up ? '손 내리기' : '✋ 손들기'; };
+  const setUp = v => { up = v; hand.textContent = up ? '손 내리기' : '손들기'; };
   const offs = [];
   if (ctx.sid) offs.push(await api.watchDoc(`class_lessons/${lid}/hands/${ctx.sid}`, d => setUp(!!d), () => {}));
   el.replaceChildren(h('div', { class: 'row' }, hand));
@@ -375,7 +387,7 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
   const side = isT ? h('aside', { class: 'side', 'aria-label': '학생' }, seatsEl) : null;   // 위쪽에 runbar.js 가 질문 판을 넣는다
   const bar = h('div', { class: 'lesson-bar' });
   const sbar = isT ? null : h('div', { class: 'student-bar' });
-  const overlay = h('div', { class: 'overlay', hidden: true }, h('div', { class: 'center' }, h('p', { class: 'big-note' }, '선생님을 봐 주세요'), h('p', { class: 'muted' }, '잠시 화면이 멈춰요.')));
+  const overlay = h('div', { class: 'overlay', hidden: true }, h('div', { class: 'center' }, h('img', { class: 'jjumi', src: '/assets/theme/jjumi-look.svg', alt: '' }), h('p', { class: 'big-note' }, '선생님을 봐 주세요'), h('p', { class: 'muted' }, '잠시 화면이 멈춰요.')));
 
   const ctx = {
     role, rid: room.rid, room, lid, no, sid, api,

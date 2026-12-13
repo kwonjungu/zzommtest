@@ -89,3 +89,4 @@ body.big-view .big-exit { display: inline-flex; }
   .run-bar .run-btn { min-width: 72px; }
   .teach .seats { grid-template-columns: repeat(5, 1fr); }
 }
+.watch-btn { width: 100%; margin-bottom: 10px; border: 1px solid var(--blue); color: var(--blue); background: var(--white); }

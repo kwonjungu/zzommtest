@@ -14,3 +14,8 @@ body:has(.lesson) .topbar { display: none; }
 body:has(.lesson) .toast { top: 70px; bottom: auto; }
 /* 학생 질문 판은 아래쪽에: 위에 자료가 보이게 */
 .question-box { top: auto; bottom: 12px; max-height: calc(100% - 84px); z-index: 12; }
+.jjumi { width: min(180px, 42vw); height: auto; margin: 0 auto; display: block; }
+.tool .ic { width: 20px; height: 20px; }
+.tool { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.tool[aria-pressed="true"]:not(.tool-swatch) .ic, .tool[aria-expanded="true"] .ic { filter: none; }
+.board-tools .tool[aria-pressed="true"]:not(.tool-swatch) { background: var(--tint); color: var(--ink); outline: 2px solid var(--blue); outline-offset: -2px; }

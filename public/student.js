@@ -105,6 +105,7 @@ function waitView() {
   stopWait();
   const p = api.loadPass();
   show(h('section', { class: 'section center' },
+    h('img', { class: 'jjumi', src: '/assets/theme/jjumi-wait.svg', alt: '' }),
     h('h1', {}, `${p?.no ? p.no + '번 ' : ''}${p?.nick || '친구'}, 어서 와요`),
     h('p', { class: 'big-note' }, '그대로 기다려요. 수업이 열리면 저절로 시작돼요.'),
     h('button', { class: 'btn-link', type: 'button', onclick: leave }, '나가기')), { kid: true });
@@ -192,6 +193,7 @@ function mountQuestionBox({ lid, sid }) {
 
 function endedView() {
   show(h('section', { class: 'section center' },
+    h('img', { class: 'jjumi', src: '/assets/theme/jjumi-done.svg', alt: '' }),
     h('h1', {}, '수업이 끝났어요'),
     h('p', {}, '수고했어요!'),
     h('div', { class: 'row' },
@@ -206,6 +208,7 @@ function handleOut(e) {
     return kickedView();
   }
   show(h('section', { class: 'section center' },
+    h('img', { class: 'jjumi', src: '/assets/theme/jjumi-oops.svg', alt: '' }),
     h('h1', {}, '연결이 잠깐 끊겼어요'), h('p', { class: 'muted' }, errText(e)),
     h('button', { class: 'btn-primary', type: 'button', onclick: resumeFlow }, '다시 들어가기')), { kid: true });
 }
