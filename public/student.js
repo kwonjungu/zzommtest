@@ -58,7 +58,8 @@ const fmt = s => (s.length > 4 ? s.slice(0, 4) + '-' + s.slice(4) : s);
 
 export async function startStudent({ code = '', resume = false } = {}) {
   topRight();
-  if (resume) return resumeFlow();
+  // 공용 기기에서는 다시 들어가기 전에 누구인지 묻는다: 앞 시간 학생이 나가기를 안 눌러도 다음 학생이 그 번호로 들어가지 않게(R4-4)
+  if (resume) { const p = api.loadPass(); return p && !p.personal ? whoView(p) : resumeFlow(); }
   codeView(code);
   if (clean(code).length === 8) submitCode(clean(code));
 }
@@ -135,6 +136,14 @@ function nickView(code, was = '', msg = '') {
   if (msg) fieldError(inp, msg); else inp.focus();
 }
 
+function whoView(p) {
+  show(h('section', { class: 'section center stack' },
+    h('img', { class: 'jjumi', src: '/assets/theme/jjumi-hello.svg', alt: '' }),
+    h('h1', {}, `${p.no}번 ${p.nick || ''}, 맞나요?`),
+    h('div', { class: 'row out-acts' },
+      h('button', { class: 'btn-primary entry-go', type: 'button', onclick: resumeFlow }, '네, 들어갈게요'),
+      h('button', { class: 'btn-plain', type: 'button', onclick: () => { api.clearPass(); api.classSignOut(); codeView(); } }, '아니에요, 내 코드 넣기'))), { kid: true });
+}
 async function resumeFlow() {
   stopWait();
   show(h('section', { class: 'section center' }, h('p', { class: 'big-note' }, '다시 들어가는 중…')), { kid: true });

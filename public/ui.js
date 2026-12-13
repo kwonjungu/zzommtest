@@ -21,14 +21,19 @@ export function h(tag, attrs = {}, ...kids) {
 let toastTimer = null;
 // 알림: 글 길이에 맞춰 오래 보여 준다(저학년은 천천히 읽는다). 오류는 화면 읽기 프로그램이 바로 읽게 alert 로.
 // 누르거나 Esc 를 누르면 닫힌다.
+let toastEl = null;
 export function toast(text, ms, { error = false } = {}) {
-  const t = document.getElementById('toast');
+  // 알림 칸은 열린 창 안으로 옮겨 다니므로(아래) 창이 지워지면 문서에서 빠진다. 처음 찾은 것을 붙들고 다시 붙인다
+  const t = toastEl || (toastEl = document.getElementById('toast'));
   if (!t) return;
   const msg = String(text || '');
   const wait = ms ?? Math.min(9000, Math.max(3500, msg.length * 120));
   t.setAttribute('role', error ? 'alert' : 'status');
   t.setAttribute('aria-live', error ? 'assertive' : 'polite');
   t.classList.toggle('toast--error', !!error);
+  // 열린 창(dialog)은 맨 위 층에 떠 있어 바깥 알림을 덮는다(R4-2). 그 창 안으로 옮겨 보이게 한다
+  const top = [...(document.querySelectorAll?.('dialog[open]') || [])].pop() || document.body;
+  if (top && t.parentElement !== top) top.append?.(t);
   t.textContent = msg; t.hidden = false;
   if (!t.dataset.bound) {
     t.dataset.bound = '1';

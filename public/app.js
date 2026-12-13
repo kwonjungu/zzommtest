@@ -42,4 +42,6 @@ function boot() {
 }
 
 boot();
+// 선생님 화면에서 뒤로 가기로 '#teacher' 가 빠지면 첫 화면으로(학생 화면은 기록을 쌓지 않는다)
+window.addEventListener('popstate', () => { if (!location.hash) home(); });
 export { go, home };

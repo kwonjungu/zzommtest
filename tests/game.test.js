@@ -273,3 +273,11 @@ on('한 문제도 못 맞힌 학생은 시작 땅 점수가 있어도 순위표�
     c.clock.add(2000); await c.call(`/${c.gid}/tick`, {}, T1);
     assert.deepStrictEqual(c.board().top, []);
 });
+
+test('R4-3: 빈 땅이 다 찬 뒤 땅이 없는 학생도 넓히기로 한 칸을 얻는다(가장 땅이 많은 주인에게서, 한 칸뿐인 주인은 건드리지 않음)', () => {
+    const m = [['a', 2], ['a', 1], ['a', 3], ['b', 1], ['~', 0]];
+    const got = land.grow(m, 'c', 1, { W: 5, H: 1, cap: 3, rand: () => 0 });
+    assert.deepStrictEqual(got, [1]);
+    assert.deepStrictEqual(m.map(x => x[0]).join(''), 'acab~');
+    assert.deepStrictEqual(land.grow([['a', 1], ['b', 1]], 'c', 1, { W: 2, H: 1, cap: 3, rand: () => 0 }), [], '모두 한 칸뿐이면 뺏지 않는다');
+});

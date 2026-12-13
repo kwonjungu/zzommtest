@@ -216,6 +216,8 @@ export function mountTeacherQuestion(qbox, { lid, api, onPlan = () => {} }) {
       if (!q) return fieldError(text, '질문을 적어 주세요.');
       const options = kind === 'choice' ? opts.map(o => o.value.trim()).filter(Boolean) : [];
       if (kind === 'choice' && options.length < OPT_MIN) return fieldError(opts.find(o => !o.value.trim()), '보기를 2개 이상 적어 주세요.');
+      const twice = kind === 'choice' && opts.find((o, i) => o.value.trim() && opts.findIndex(x => x.value.trim() === o.value.trim()) !== i);
+      if (twice) return fieldError(twice, '같은 보기가 두 번 있어요.');
       send(save, { kind, text: q, options });
     });
 

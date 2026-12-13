@@ -42,7 +42,7 @@ function mountApi(deps, target = app) {
     const routers = [require('./lib/rooms'), require('./lib/lessons'), require('./lib/strokes'), require('./lib/people'),
         require('./lib/polls'), require('./lib/plan'), require('./lib/materials'), require('./lib/prep')];
     if (features.has('tasks')) routers.push(require('./lib/tasks'));
-    if (features.has('quiz')) routers.push(require('./lib/quiz'), require('./lib/quiz-gen'), require('./lib/quiz-agent'), require('./lib/game'));   // 퀴즈 게임도 퀴즈와 함께 켠다
+    if (features.has('quiz')) routers.push(require('./lib/quiz'), require('./lib/quiz-gen'), require('./lib/quiz-agent'), require('./lib/quiz-ocr'), require('./lib/game'));   // 퀴즈 게임도 퀴즈와 함께 켠다
     for (const r of routers) target.use('/api', r.createRouter(deps));
     return target;
 }
@@ -58,7 +58,7 @@ function errorHandler(err, req, res, next) {
     }
     if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'bad_json', message: '요청 형식이 올바르지 않습니다.' });
     if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'too_large', message: '보낸 자료가 너무 큽니다.' });
-    console.error('[class]', req.method, req.path, err && (err.code || ''), err && err.message);
+    console.error('[class]', req.method, req.path, err && (err.code || ''), String(err && err.message || '').split(', command was:')[0].slice(0, 200));   // Upstash 오류 글 뒤에 붙는 명령 인자(별명, 답)를 남기지 않는다(R4-4)
     // 저장소 장애(구글 API 5xx, 시간 초과, 연결 끊김)는 다시 시도해도 되는 503, 그 밖은 500
     const upstream = err && (Number(err.status) >= 500 || /deadline|ECONN|ETIMEDOUT|fetch failed|redis/i.test(String(err.code || err.message || '')));
     res.status(upstream ? 503 : 500).json(upstream

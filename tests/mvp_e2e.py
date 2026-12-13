@@ -22,6 +22,15 @@ for f, c in ((pdf2, (1, 1, 0.7)), (pdf3, (0.9, 0.6, 0.9))):
 errs, step = [], 0
 
 
+def who_ok(pg):
+    """공용 기기에서 다시 들어갈 때 'N번 별명, 맞나요?'가 뜨면 누른다(R4-4)"""
+    b = pg.get_by_role("button", name="네, 들어갈게요")
+    try:
+        b.wait_for(timeout=4000); b.click()
+    except Exception:
+        pass
+
+
 def shot(pg, name):
     global step
     step += 1
@@ -152,6 +161,7 @@ def audit_followups(browser):
         ok("게임이 끝나면 학생 덮개가 닫히고 끝 화면 표시")
         t.locator(".gh-endbtn").get_by_role("button", name="수업으로").click()
         s.reload()
+        who_ok(s)
         expect(s.locator(".board-canvas")).to_be_visible(timeout=10000)
 
         t.locator(".add-content").click()
@@ -731,6 +741,7 @@ with sync_playwright() as pw:
     shot(S[1], "학생2-3쪽")
     ok("쪽으로 넘어가면 질문 판이 닫힘")
     S[0].reload()
+    who_ok(S[0])
     expect(S[0].locator(".board-canvas")).to_be_visible(timeout=8000)
     S[0].wait_for_timeout(1000)
     shot(S[0], "학생1-새로고침")

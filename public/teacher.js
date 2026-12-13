@@ -36,7 +36,8 @@ api.setConsentHandler(() => {
 });
 
 export async function startTeacher() {
-  history.replaceState(null, '', '#teacher');
+  // 첫 화면에서 들어오면 기록을 하나 쌓아 뒤로 가기가 첫 화면으로 돌아가게 한다(R4-2: 앱 밖으로 나갔다)
+  if (location.hash !== '#teacher') history.pushState(null, '', '#teacher'); else history.replaceState(null, '', '#teacher');
   show(h('p', { class: 'muted' }, '불러오는 중…'));
   let user = null;
   try { user = await api.googleUser(); } catch (e) { return failView(e); }

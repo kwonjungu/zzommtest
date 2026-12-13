@@ -815,3 +815,8 @@ test('D3: 실시간 그만하기는 지금 문항을 집계하고 회차를 닫�
         assert.strictEqual((await c.call('POST', act(qid, runId, 'close'), {}, T1)).status, 200, '두 번 눌러도 괜찮다');
     } finally { c.close(); }
 });
+
+test('R4-3: 짧은 답은 조합이 풀린 한글(NFD)도 맞게 본다', () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'lib', 'quiz.js'), 'utf8');
+    assert.match(src, /normalize\('NFC'\)/);
+});

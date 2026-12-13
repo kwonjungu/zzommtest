@@ -260,6 +260,13 @@ export const studentCall = (method, path, body) => request(method, path, { body:
 // 자동 퀴즈 문항 만들기(교사, Solar). 글은 교사 브라우저에서 뽑아 보낸다(설계서 7-6)
 // 퀴즈 도우미 쭈미(lib/quiz-agent.js): 묻기, 만들기, 고치기. 만들고 다시 풀기까지 하므로 오래 걸릴 수 있다
 export const quizAgent = async (rid, body) => request('POST', `/rooms/${enc(rid)}/quiz/agent`, { body, headers: await teacherHeaders(), timeout: 90000 });
+// 글자 없는 쪽 그림 한 장의 글을 읽는다(lib/quiz-ocr.js). 몸은 그림 그대로
+export const quizOcr = async (rid, blob) => {
+  const r = await fetch(`/api/rooms/${enc(rid)}/quiz/ocr`, { method: 'POST', headers: { ...(await teacherHeaders()), 'Content-Type': blob.type || 'image/jpeg' }, body: blob }).catch(() => { throw new ApiError(0, 'network', '인터넷 연결을 확인해 주세요.'); });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new ApiError(r.status, j?.error || 'http_' + r.status, j?.message || '잠시 뒤 다시 해 주세요.', j || {});
+  return j;
+};
 export const quizGenerate = (rid, text, grade, kinds, { confirmed = false, count = 10 } = {}) => tcall('POST', `/rooms/${enc(rid)}/quiz/generate`, { text, grade, kinds, confirmed, count });
 
 // 서버의 학생 토큰 응답을 펴서 쓰기 쉽게: { token(문자열, 수업 토큰이 있으면 그것), lid }
@@ -270,8 +277,16 @@ function flatTokens(r) {
 
 // 학생 입장. 서버 응답 { pass, rid, no, nick, roomName, personalDevices, token:{token,until}, lesson:{lid,token,until}|null }
 // 오류: 404 code_wrong, 403 blocked({until}), 409 nick_required({no}), 429 rate_limited
+// 이 기기의 무작위 번호(학생 정보가 아니다). 서버가 기기마다 틀린 코드 횟수를 세어, 한 학생이 학교망 전체를 막지 못하게 한다(R4-4)
+function deviceId() {
+  try {
+    let d = localStorage.getItem('zz_device');
+    if (!d) { d = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('zz_device', d); }
+    return d;
+  } catch { return ''; }
+}
 export async function join(code, nick) {
-  const raw = await withRetry429(() => request('POST', '/join', { body: { code, ...(nick ? { nick } : {}) } }));
+  const raw = await withRetry429(() => request('POST', '/join', { body: { code, ...(nick ? { nick } : {}) }, headers: { 'X-Device-Id': deviceId() } }));
   const r = flatTokens(raw);
   savePass({ pass: r.pass, rid: r.rid, no: r.no, nick: r.nick || nick || '', personal: !!r.personalDevices, roomName: r.roomName || '' });
   if (r.token) await classSignIn(r.token);

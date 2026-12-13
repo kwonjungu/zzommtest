@@ -199,6 +199,32 @@ export async function readPdf(pdfjs, buf) {
   return { kind: 'pdf', pages, truncated };
 }
 
+// 글자 읽기(OCR)에 보낼 그림 한 장: 사진 파일이면 그대로 줄이고, PDF 면 그 쪽을 그린다. 긴 변 2000px, JPEG(서버 상한 4MB 안)
+export async function pageImage(file, n, { edge = 2000, quality = 0.85 } = {}) {
+  const ext = extOf(file.name);
+  let src, w, h;
+  if (ext === 'pdf') {
+    const pdfjs = await loadPdfjs();
+    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, ...CMAP });
+    try {
+      const pg = await (await task.promise).getPage(n);
+      const v0 = pg.getViewport({ scale: 1 }), scale = Math.min(3, edge / Math.max(v0.width, v0.height));
+      const vp = pg.getViewport({ scale });
+      src = document.createElement('canvas'); src.width = Math.ceil(vp.width); src.height = Math.ceil(vp.height);
+      const g = src.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, src.width, src.height);
+      await pg.render({ canvasContext: g, viewport: vp }).promise;
+      w = src.width; h = src.height;
+    } finally { try { await task.destroy(); } catch { /* 무시 */ } }
+  } else {
+    src = await createImageBitmap(file); w = src.width; h = src.height;
+  }
+  const k = Math.min(1, edge / Math.max(w, h)), c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+  return new Promise((ok, bad) => c.toBlob(b => b ? ok(b) : bad(new ExtractError('draw_failed', '그림을 만들지 못했어요.')), 'image/jpeg', quality));
+}
+export const ocrPage = (p, text) => ({ ...p, text: String(text || '').trim(), ...classifyPage(text), ocr: true });
+
 // HWP 5.x: @rhwp/core. 쪽마다 글을 꺼내는 함수 이름이 판마다 다를 수 있어 있는 것을 쓴다(Q01-laneB: getPageText).
 export async function extractHwp(buf) {
   const mod = await loadRhwp();

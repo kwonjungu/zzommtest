@@ -7,7 +7,7 @@
 //   한 화면에 문제와 근거를 모두 펴 놓고 '모두 확인'할 수 있다. 생활 이야기로 바꾼 문제(everyday)만은 하나씩 눌러야 한다.
 // 낱말 짝은 서버가 회차로 내지 못하므로, 다른 문제와 섞어 쓰면 저장할 때 낱말 꾸러미로 따로 담는다.
 import { h, toast, errText } from './ui.js';
-import { extractFromFile, extractFromText, buildSourceText, summarize } from './quiz-extract.js';
+import { extractFromFile, extractFromText, buildSourceText, summarize, pageImage, ocrPage } from './quiz-extract.js';
 import { mountAgentChat, reviseItems } from './quiz-agent.js';
 import { theme, countText, badge, retap, focusTo, toGameItems } from './quiz-cards.js';
 export { toGameItems };
@@ -347,10 +347,12 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     onList = null;
     const had = cards.filter(c => !isBlank(c)), hadTitle = title, inEdit = !!ui && !ui.review;
     const goBack = () => { if (inEdit) { const d = dirty; edit({ title: hadTitle, cards: had.length ? had : [blankCard()] }); dirty = d; } else exit(); };
+    let theFile = null;   // 글자 읽기(OCR)에 다시 쓴다
+    const ocrBox = h('div', { class: 'zq-row zq-ocr', hidden: true });
     let pages = [], picked = new Set(), fileName = '', edited = false, busy = false, say = '', grade = 4, want = 10;
     const kinds = new Set(['mc4', 'ox', 'short']);
     try { grade = Number(localStorage.getItem('zq_grade')) || 4; } catch { /* 무시 */ }
-    const file = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', accept: '.pdf,.hwp,.hwpx,.pptx,.txt', 'aria-label': '문서 고르기' });
+    const file = h('input', { type: 'file', class: 'sr-only', tabindex: '-1', accept: '.pdf,.hwp,.hwpx,.pptx,.txt,.png,.jpg,.jpeg,.webp', 'aria-label': '문서 고르기' });
     const text = h('textarea', { class: 'zq-in zq-src', rows: 8, maxlength: TEXT_MAX, placeholder: '수업 자료 글을 붙여 넣거나, 문서를 여기에 놓아요', 'aria-label': '수업 자료 글' });
     const state = h('p', { class: 'zq-hint', role: 'status' }), pageBox = h('div', { class: 'zq-pills zq-pages', role: 'group', 'aria-label': '쓸 쪽 고르기' });
     const ok = h('input', { type: 'checkbox' });
@@ -382,10 +384,35 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
       busy = true; state.textContent = '글을 뽑고 있어요…'; ready();
       const r = await extractFromFile(fl);
       if (dead) return;
-      busy = false; pages = r.pages; fileName = fl.name; picked = new Set(pages.filter(p => p.status === 'ok').map(p => p.n));
+      busy = false; pages = r.pages; fileName = fl.name; theFile = fl; picked = new Set(pages.filter(p => p.status === 'ok').map(p => p.n));
       const s = summarize(pages);
       say = s.failed === s.total ? pages[0].reason : !picked.size ? '이 문서에는 뽑을 글이 없어요. 글을 붙여 넣어 주세요.' : '글을 뽑았어요. 읽어 보고 필요 없는 부분은 지워 주세요.';
-      fill(); drawPages();
+      fill(); drawPages(); drawOcr();
+    }
+    // 글자가 없는 쪽(사진, 스캔): 선생님이 눌러야 그 쪽 그림을 Upstage 로 보내 글을 읽는다(동의서 3판). 한 번에 20쪽까지
+    function drawOcr() {
+      const todo = pages.filter(p => p.ocrCandidate && !p.ocr).slice(0, 20);   // 한 번 읽어 본 쪽은 다시 보내지 않는다
+      ocrBox.hidden = !todo.length || !theFile;
+      if (ocrBox.hidden) return ocrBox.replaceChildren();
+      const go = btn(`글자 읽기(${todo.length}쪽)`, async () => {
+        if (busy) return;
+        busy = true; ready(); go.disabled = true;
+        let done = 0, bad = 0;
+        for (const p of todo) {
+          state.textContent = `사진에서 글자를 읽고 있어요(${done + bad + 1}/${todo.length})…`;
+          try {
+            const r = await api.quizOcr(rid, await pageImage(theFile, p.n));
+            if (dead) return;
+            pages = pages.map(x => x.n === p.n ? ocrPage(x, r.text) : x);
+            if (pages.find(x => x.n === p.n).status === 'ok') picked.add(p.n);
+            done++;
+          } catch (e) { bad++; say = errText(e); if (e.status === 429 || e.status === 503) break; }
+        }
+        busy = false;
+        say = done ? `${done}쪽의 글자를 읽었어요. 틀린 글자가 있을 수 있으니 읽어 보고 고쳐 주세요.` + (bad ? ` ${bad}쪽은 읽지 못했어요.` : '') : say || '글자를 찾지 못했어요.';
+        fill(); drawPages(); drawOcr();
+      }, 'btn-primary');
+      ocrBox.replaceChildren(h('span', { class: 'zq-grow zq-hint' }, '사진이나 스캔한 쪽이 있어요. 누르면 그 쪽 그림을 Upstage 로 보내 글자를 읽어요.'), go);
     }
     file.addEventListener('change', () => { take(file.files[0]); file.value = ''; });
     text.addEventListener('input', () => { edited = true; ready(); });
@@ -443,7 +470,7 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
     const t = h('h2', {}, '문서에서 자동으로 만들기');
     const box = h('div', { class: 'zq-import' },
       h('div', { class: 'zq-head' }, btn('뒤로', goBack), t, h('span', { class: 'spacer' }), btn('문서 고르기', () => file.click(), 'btn-ghost'), file),
-      pageBox, zone, state,
+      pageBox, ocrBox, zone, state,
       h('div', { class: 'zq-row' }, h('span', { class: 'zq-label' }, '학년'), pills('학년', [1, 2, 3, 4, 5, 6].map(g => [String(g), g]), v => v === grade, v => { grade = v; })),
       h('div', { class: 'zq-row' }, h('span', { class: 'zq-label' }, '문제 수'), pills('문제 수', [['5', 5], ['10', 10]], v => v === want, v => { want = v; })),
       h('div', { class: 'zq-row' }, h('span', { class: 'zq-label' }, '종류'), pills('문제 종류', [['보기 고르기', 'mc4'], ['O X', 'ox'], ['짧은 답', 'short'], ['낱말과 뜻', 'pair']], v => kinds.has(v), v => { if (kinds.has(v)) kinds.delete(v); else kinds.add(v); })),

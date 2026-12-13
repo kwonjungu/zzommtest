@@ -14,7 +14,7 @@ body:has(.lesson) .topbar { display: none; }
 body:has(.lesson) .toast { top: 70px; bottom: auto; }
 /* 학생 질문 판은 아래쪽에: 위에 자료가 보이게 */
 /* 학생 질문 판: 아래 손들기 막대 위에 둔다(조언 3건: 손들기를 가리던 것) */
-.question-box { top: auto; bottom: 96px; max-height: calc(100% - 170px); z-index: 12; }
+.question-box { top: auto; bottom: 96px; max-height: calc(100% - 170px); z-index: 32; }   /* 퀴즈와 게임 덮개(30) 위: 그 사이에 띄운 질문도 보이게(R4-3) */
 @media (max-width: 833px) { .question-box { bottom: 88px; max-height: calc(100% - 150px); } }
 .jjumi { width: min(180px, 42vw); height: auto; margin: 0 auto; display: block; }
 .tool .ic { width: 20px; height: 20px; }

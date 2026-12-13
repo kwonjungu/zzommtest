@@ -269,6 +269,8 @@ export function mountQuizHost(el, { lid, rid, qid, runId = '', api, onEnd, onRun
     if (!quiz) return oops('퀴즈가 없어요', '다른 퀴즈를 골라 주세요.');
     if (!run) { runId = ''; return lobby(); }
     mode = run.mode; listen();
+    // 아직 열린 회차를 다음 수업에서 이어 열면 학생 화면에도 다시 알린다(R4-3: 마감이 내일인 각자 풀기를 이어 풀 길이 없었다)
+    if (run.status === 'open') onRun?.({ qid, runId, mode });
     if (mode === 'self') return selfView();
     if (run.status !== 'open') return summary();
     if (run.idx < 0) return setupLive();

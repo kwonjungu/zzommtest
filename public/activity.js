@@ -35,7 +35,7 @@ export function openActivity({ lid, seats, api, getPeople = () => ({}), getNicks
         data.polls.map(p => { const a = answer(p, p.answers[no]); return h('td', { class: a ? '' : 'act-none' }, a || (p.status === 'open' ? '푸는 중' : '안 냄')); }),
         h('td', {}, data.strokes[no] ? String(data.strokes[no]) : h('span', { class: 'act-none' }, '0'))))));
     const show = h('button', { class: reveal ? 'btn-plain' : 'btn-primary', type: 'button', onclick: () => { reveal = !reveal; shape = ''; draw(); } }, reveal ? '학생별 답 가리기' : '학생별 답 보기');
-    if (!reveal) table.querySelectorAll('tbody td').forEach(td => { td.textContent = td.classList.contains('act-none') ? '·' : '●'; });
+    if (!reveal) table.querySelectorAll('tbody td').forEach(td => { td.textContent = td.classList.contains('act-none') || td.querySelector('.act-none') ? '·' : '●'; /* 그린 횟수 0 은 안쪽 칸에만 표시가 있다(R4-2) */ });
     body.replaceChildren(h('div', { class: 'row act-tools' }, show, reveal ? '' : h('span', { class: 'muted small' }, '● 낸 학생, · 아직 안 낸 학생. 교실 화면에 비출 때는 가린 채로 두세요.')),
       focus ? detail(focus) : '', h('div', { class: 'act-scroll' }, table));
   }

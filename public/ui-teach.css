@@ -4,7 +4,7 @@
 .lesson-center .board { flex: 1 1 0; min-height: 0; }
 .lesson .run-bar { flex: none; flex-wrap: nowrap; gap: 8px; padding: 8px 12px; border: 0; border-top: 1px solid var(--hair); background: var(--white); }
 .run-bar .run-btn { min-width: 104px; }
-.run-where { min-width: 88px; font-variant-numeric: tabular-nums; }
+.run-where { min-width: 88px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }   /* 긴 질문이 막대를 세로로 늘리지 않게(R4-2) */
 .ic { width: 22px; height: 22px; flex: none; }
 .only-narrow, .big-exit { display: none; }
 

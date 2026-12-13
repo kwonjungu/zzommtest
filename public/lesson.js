@@ -515,7 +515,8 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
         status.textContent = l.closeAt ? `${kstText(l.closeAt)}에 저절로 닫혀요` : '';
         closeAt = l.closeAt || 0;
         overlay.hidden = isT || !l.attention;
-        if (l.status === 'ended' && !isT) ended();
+        // 다른 창(다른 기기)에서 닫은 수업: 선생님 창도 요약으로 넘긴다(R4-2: 무엇을 눌러도 '수업이 끝났습니다'만 나왔다)
+        if (l.status === 'ended') { if (isT) { toast('다른 창에서 수업을 닫았어요.'); cleanup(); onExit?.(); } else ended(); }
         for (const fn of listeners) { try { fn(l); } catch { /* 모듈 오류는 틀을 멈추지 않는다 */ } }
       }, (e, kind) => {
         if (done) return;

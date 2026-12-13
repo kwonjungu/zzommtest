@@ -10,7 +10,7 @@ import { h, errText, kstText } from './ui.js';
 import { sizeOf, makeClock, timerView, burst, cheer, theme, badge, retap, focusTo, answerText, mountWordCards } from './quiz-cards.js';
 
 const newReq = () => { const a = new Uint8Array(9); crypto.getRandomValues(a); return 'a' + [...a].map(b => b.toString(16).padStart(2, '0')).join(''); };
-const norm = s => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+const norm = s => String(s ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, '');   // 조합이 풀린 한글도 같은 글로
 export const isRight = (item, answer, mine) => mine == null ? false : item.type === 'short' ? [answer].flat().some(a => norm(a) === norm(mine)) : String(answer) === String(mine);
 // 안 푼 문제 가운데 다음 것(지금 문제 뒤부터 한 바퀴). 없으면 -1
 export function nextOpen(count, answered, from = -1) {
@@ -236,7 +236,8 @@ export function mountQuizPlay(el, { lid, rid, sid, no, run, api }) {
       if (!r || !gotMy) return;
       if (r.status === 'halted') return once('halted', () => message('이 퀴즈는 잠깐 멈췄어요', '선생님이 다시 내 주실 거예요.', 'oops'));
       if (my?.reveal) return once('review', review);   // 한 번만 그린다: 다시 풀어 보는 중에 문서가 바뀌어도 그대로 둔다
-      if (r.status === 'closed' || Date.now() >= r.closeAt) { askSync(); if (r.status === 'closed' || shown === '' ) return once('closing', () => message('마감됐어요', '정답을 가져오고 있어요.')); return; }
+      // 마감은 서버가 정한다. 기기 시계가 빠른 학생이 열자마자 '마감됐어요'에 갇히지 않게(R4-3). 시각은 arm 이 서버에 물을 때만 쓴다
+      if (r.status === 'closed') { askSync(); if (r.status === 'closed' || shown === '' ) return once('closing', () => message('마감됐어요', '정답을 가져오고 있어요.')); return; }
       if (shown === 'q') return;   // 풀던 문제는 문서가 바뀌어도 그대로 둔다
       const i = nextOpen(r.count, answered(), -1);
       if (i < 0) return once('all', allDone);

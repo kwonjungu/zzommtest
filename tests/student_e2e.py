@@ -17,6 +17,15 @@ PROBE = """() => {
 bad, done = [], 0
 
 
+def who_ok(pg):
+    """공용 기기에서 다시 들어갈 때 'N번 별명, 맞나요?'가 뜨면 누른다(R4-4)"""
+    b = pg.get_by_role("button", name="네, 들어갈게요")
+    try:
+        b.wait_for(timeout=4000); b.click()
+    except Exception:
+        pass
+
+
 def ok(m):
     global done
     done += 1
@@ -83,6 +92,7 @@ with sync_playwright() as pw:
     T.get_by_role('button', name='수업 열기').first.click()
     T.locator('.board-canvas').wait_for()
     S.reload()
+    who_ok(S)
     S.locator('.hand-btn').first.wait_for()
     S.get_by_role('button', name='도형').click()
     S.get_by_role('button', name='되돌리기').click()   # 알림 글도 20px
@@ -140,6 +150,7 @@ with sync_playwright() as pw:
 
     # 구독이 오류로 죽으면 저절로 다시 들어간다
     R.reload()   # 되풀이 막기(1분) 기억을 비운다
+    who_ok(R)
     R.locator('.hand-btn').first.wait_for()
     R.evaluate("() => { const all = window.__snap; window.__snap = []; for (const s of all.filter(s => /^class_lessons\\/[^/]+$/.test(s.path))) s.fail('internal'); }")
     R.wait_for_function('() => window.__snap.length > 3', timeout=12000)
@@ -149,6 +160,7 @@ with sync_playwright() as pw:
     # ---- 새로 고침 때 끊김: 저절로 다시 들어간다 ----
     S.route('**/api/refresh', lambda r: r.abort())
     S.reload()
+    who_ok(S)
     expect(S.get_by_role('heading', name='연결이 잠깐 끊겼어요')).to_be_visible()
     sizes(S, '끊김화면')
     S.unroute('**/api/refresh')
@@ -183,6 +195,7 @@ with sync_playwright() as pw:
     ok('기다리다 끊기면 알리고, 이어지면 바로 다시 확인한다')
     N.route('**/api/refresh', lambda r: r.fulfill(status=401, content_type='application/json', body='{"error":"pass_revoked","message":"x"}'))
     N.reload()
+    who_ok(N)
     expect(N.get_by_role('heading', name='내 코드를 넣어요')).to_be_visible()
     expect(N.get_by_role('alert').first).to_contain_text('코드를 다시 넣어 주세요')
     sizes(N, '코드다시')
