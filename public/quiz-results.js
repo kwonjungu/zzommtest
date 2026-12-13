@@ -45,6 +45,8 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
   const base = `class_rooms/${rid}/quizzes/${qid}`;
   root.append(h('p', { class: 'zq-hint' }, '결과를 불러오는 중…'));
   const open = () => run && (live || run.status === 'open');
+  // 각자 풀기 마감 전: 학생이 아직 풀고 있어 교실 화면에 정답과 보기별 인원을 띄우지 않는다(A-L3)
+  const hush = () => run.mode === 'self' && !run.revealedAt && run.status !== 'closed';
 
   // ---- 듣기: 보이는 동안만. 잠깐 가려진 것(20초 안쪽)은 끊지 않는다(다시 들으면 처음부터 다시 읽는다) ----
   function listen() {
@@ -113,15 +115,16 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
     const it = items[i], p = per[i];
     let dist = run.mode === 'self' ? p.dist : tallies[i];
     const paint = () => {
-      const rows = dist && it.answer !== undefined ? distRows(it, it.answer, dist) : null, max = Math.max(1, ...(rows || []).map(r => r.n));
+      const quiet = hush();
+      const rows = !quiet && dist && it.answer !== undefined ? distRows(it, it.answer, dist) : null, max = Math.max(1, ...(rows || []).map(r => r.n));
       const wrong = rows?.filter(r => !r.right && r.n).sort((a, b) => b.n - a.n)[0];
       ui.side.replaceChildren(...[
         h('h3', {}, `${i + 1}번`), h('p', { class: 'zq-detail-q' }, it.q),
         h('p', {}, p.n ? `${p.n}명 가운데 ${p.ok}명이 맞혔어요.` : '아직 낸 답이 없어요.'),
         wrong && h('p', { class: 'zq-note' }, '많이 고른 다른 답: ', h('b', {}, `${it.type === 'mc' ? `${Number(wrong.key) + 1}번 ` : ''}${wrong.text}`), `, ${wrong.n}명`),
         rows ? h('ul', { class: 'zq-bars' }, rows.map(r => h('li', { class: r.right ? 'is-right' : '' }, h('span', { class: 'zq-fillbar', style: `--v:${r.n / max}`, 'aria-hidden': 'true' }), h('span', {}, r.text), r.right && h('em', {}, '✓ 정답'), h('b', {}, `${r.n}명`))))
-          : it.answer !== undefined && h('p', {}, '정답: ', h('b', {}, answerText(it))),
-        it.explain && h('p', { class: 'zq-hint' }, it.explain)].filter(Boolean));
+          : quiet ? h('p', { class: 'zq-hint' }, '정답과 보기별 인원은 마감한 뒤에 보여요.') : it.answer !== undefined && h('p', {}, '정답: ', h('b', {}, answerText(it))),
+        !quiet && it.explain && h('p', { class: 'zq-hint' }, it.explain)].filter(Boolean));
     };
     paint();
     if (run.mode === 'live' && (it.type === 'mc' || it.type === 'ox') && !dist && tallyOn && p.n) {
@@ -137,7 +140,7 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
       h('p', { class: look.length ? 'zq-note' : '' }, !r.done ? '아직 낸 답이 없어요.' : look.length ? ['다시 볼 문제: ', h('b', {}, look.map(i => `${i + 1}번`).join(', '))] : left ? '지금까지 낸 문제는 모두 맞혔어요.' : '모두 맞혔어요.'),
       h('ol', { class: 'zq-plain' }, items.map((it, i) => {
         const c = r.cells[i], k = kindOf(c, i);
-        return h('li', { class: 'zq-ans' }, h('span', { class: 'zq-cell is-' + k, role: 'img', 'aria-label': MARK[k][1] }, MARK[k][0]), h('div', {}, h('p', {}, h('b', {}, `${i + 1}번 `), it.q), c && c.a !== undefined && h('p', { class: 'zq-hint' }, `낸 답: ${answerText(it, c.a)}`), k === 'no' && it.answer !== undefined && h('p', { class: 'zq-hint' }, `정답: ${answerText(it)}`)));
+        return h('li', { class: 'zq-ans' }, h('span', { class: 'zq-cell is-' + k, role: 'img', 'aria-label': MARK[k][1] }, MARK[k][0]), h('div', {}, h('p', {}, h('b', {}, `${i + 1}번 `), it.q), c && c.a !== undefined && h('p', { class: 'zq-hint' }, `낸 답: ${answerText(it, c.a)}`), k === 'no' && !hush() && it.answer !== undefined && h('p', { class: 'zq-hint' }, `정답: ${answerText(it)}`)));
       })));
   }
 

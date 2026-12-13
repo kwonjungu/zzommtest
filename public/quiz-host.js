@@ -168,7 +168,8 @@ export function mountQuizHost(el, { lid, rid, qid, runId = '', api, onEnd, onRun
       const ping = async () => { if (document.hidden || stage !== 'ask') return; const t = await tally(); if (t && stage === 'ask') { answered = Number(t.answered) || 0; count(); } };
       ping(); poll = setInterval(ping, 2000);
     }
-    const quitBtn = () => btn('그만하기', async () => { if (window.confirm('퀴즈를 여기서 그만할까요? 남은 문제는 풀지 않아요.')) { if (stage === 'ask') await call('POST', `/runs/${runId}/reveal`, {}).catch(() => {}); leave(false); } }, 'btn-link');
+    // 그만하기: 회차를 닫아 홈에서 다시 내줄 수 있게 한다(D3)
+    const quitBtn = () => btn('그만하기', async () => { if (window.confirm('퀴즈를 여기서 그만할까요? 남은 문제는 풀지 않아요.')) { stage = 'end'; stopTimer(); await call('POST', `/runs/${runId}/close`, {}); leave(false); } }, 'btn-link');
     async function shut() { if (closing) return; closing = true; try { await call('POST', `/runs/${runId}/reveal`, {}); } finally { closing = false; } }
     async function reveal(d) {
       stopTimer(); stage = 'done'; last = d;
@@ -217,7 +218,8 @@ export function mountQuizHost(el, { lid, rid, qid, runId = '', api, onEnd, onRun
     if (live) rows.sort((a, b) => (out.includes(a.idx) - out.includes(b.idx)) || (a.n ? a.ok / a.n : 2) - (b.n ? b.ok / b.n : 2) || a.idx - b.idx);
     return h('ol', { class: 'zq-items' }, rows.map(r => {
       const it = quiz.items[r.idx] || run.items?.[r.idx] || { q: '' }, off = out.includes(r.idx);
-      const open = mode === 'self' && r.n > 0 && it.type && h('ul', { class: 'zq-others' }, distRows(it, it.answer, r.dist).map(x => h('li', { class: x.right ? 'is-right' : '' }, (x.right ? '✓ ' : '') + x.text, h('b', {}, `${x.n}명`))));
+      // 각자 풀기 마감 전에는 보기별 인원과 정답 표시를 펴지 않는다: 학생이 아직 풀고 있는 교실 화면으로 정답이 새지 않게(A-L3)
+      const open = mode === 'self' && (run.revealedAt || run.status === 'closed') && r.n > 0 && it.type && h('ul', { class: 'zq-others' }, distRows(it, it.answer, r.dist).map(x => h('li', { class: x.right ? 'is-right' : '' }, (x.right ? '✓ ' : '') + x.text, h('b', {}, `${x.n}명`))));
       const line = [h('b', { class: 'zq-items-no' }, `${r.idx + 1}번`), h('span', { class: 'zq-items-q' }, it.q), off ? h('span', { class: 'zq-chip' }, '점수에서 뺀 문제') : h('span', { class: 'zq-items-n' }, r.n ? `${r.n}명 가운데 ${r.ok}명 맞음` : '낸 답 없음'), h('span', { class: 'zq-meter', 'aria-hidden': 'true' }, h('i', { style: `transform:scaleX(${r.n ? r.ok / r.n : 0})` }))];
       return h('li', { class: off ? 'is-off' : '' }, h('details', { 'data-i': r.idx }, h('summary', {}, line), open || null, !off && h('div', { class: 'row' }, btn('잘못 낸 문제 빼기', async () => { if (await voidIdx(r.idx)) listen.draw?.(); }))));
     }));

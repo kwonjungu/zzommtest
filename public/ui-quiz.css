@@ -313,6 +313,9 @@
 .zq-ans { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
 .zq-detail .zq-note { background: var(--white); }
 
+/* 선생님 진행 아래 단추 줄은 화면 아래에 붙어 '다음 문제'가 늘 첫 화면에 있다(D5) */
+.zq-host > .zq-foot { position: sticky; bottom: 0; z-index: 3; background: var(--white); }
+
 /* 좁은 화면 */
 @container zq (max-width: 700px) {
   .zq-bench { grid-template-columns: minmax(0, 1fr); }

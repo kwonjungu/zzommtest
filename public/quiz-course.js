@@ -28,7 +28,8 @@ export function mountCourseware(el, { rid, room, api, lid = '', onPlay }) {
 
   // ---- 다른 화면으로 ----
   const make = (opt = {}) => swap(box => mountQuizMaker(box, { lid, rid, api, ...opt, onDone: d => give(d.qid), onExit: home }));
-  const give = (qid, runId = '') => swap(box => mountQuizHost(box, { lid, rid, qid, runId, api, onRun: onPlay, onEnd: r => { runs.delete(qid); if (r.finished && r.runId && r.mode !== 'cards') results(qid, r.runId); else home(); } }));
+  // 다 같이 풀기는 TV 에 떠 있으므로 끝나도 학생별 표를 저절로 열지 않는다(B-M2). 결과는 홈의 '결과 보기'로 연다
+  const give = (qid, runId = '') => swap(box => mountQuizHost(box, { lid, rid, qid, runId, api, onRun: onPlay, onEnd: r => { runs.delete(qid); if (r.finished && r.runId && r.mode === 'self') results(qid, r.runId); else home(); } }));
   const results = (qid, runId, live = false) => swap(box => mountQuizResults(box, { rid, qid, runId, api, live, onBack: home, onAgain: d => give(d.qid) }));
 
   // ---- 홈 ----
@@ -60,7 +61,8 @@ export function mountCourseware(el, { rid, room, api, lid = '', onPlay }) {
   function fill(li, z) {
     const run = runs.get(z.id), st = stageOf(z, run), rate = run && rates.get(run.runId), left = (z.items || []).filter(i => i.checked !== true).length;
     const only = (z.items || []).length > 0 && z.items.every(i => i.type === 'pair');
-    const b = (text, fn, main) => h('button', { type: 'button', class: (main ? 'btn-primary' : 'btn-plain') + ' zq-big', onclick: fn }, text);
+    // 화면의 채운 단추는 '자동으로 만들기' 하나. 꾸러미의 지금 할 일은 테두리 단추로(D5)
+    const b = (text, fn, main) => h('button', { type: 'button', class: (main ? 'btn-ghost' : 'btn-plain') + ' zq-big', onclick: fn }, text);
     li.replaceChildren(
       h('div', { class: 'zq-seg1' }, h('b', { class: 'zq-pack-name' }, z.title), h('div', { class: 'zq-row' }, h('span', { class: 'zq-hint' }, countText(z.items || [])), left > 0 && h('span', { class: 'zq-chip' }, `확인 필요 ${left}`), b(left ? '확인하기' : '고치기', () => make({ qid: z.id }), st === 'check'))),
       h('div', { class: 'zq-seg2' }, h('span', { class: 'zq-hint' }, run === undefined ? '' : run ? `마지막으로 낸 날 ${day(run.createdAt)}` : only ? '낱말 카드' : '아직 내지 않았어요'),

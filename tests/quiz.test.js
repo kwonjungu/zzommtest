@@ -270,7 +270,7 @@ test('Q-T28: 배포 뒤 문항 무효로 하면 점수와 순위 다시 셈', as
         assert.ok(c.fb.docs.get(`${quizP(qid)}/runs/${runId}/students/${S3}`).score > 0);
         await c.call('POST', `/rooms/${RID}/quizzes/${qid}/runs/${runId}/void`, { idx: 0 }, T1);
         assert.strictEqual(c.fb.docs.get(`${quizP(qid)}/runs/${runId}/students/${S3}`).score, 0);
-        assert.strictEqual(c.fb.docs.get(`class_lessons/${LID}/quiz/live`).ranking[0].score, 0);
+        assert.deepStrictEqual(c.fb.docs.get(`class_lessons/${LID}/quiz/live`).ranking, [], '0점은 순위에 넣지 않는다(B-L2)');
     } finally { c.close(); }
 });
 
@@ -731,7 +731,7 @@ test('F-3: 30명이 답한 문항 집계는 학생마다가 아니라 묶음 트
         assert.strictEqual(c.fb.docs.get(stuP(qid, runId, sid(1))).score, 1300);
         assert.strictEqual(c.fb.docs.get(stuP(qid, runId, sid(30))).score, 0);
         const live = c.fb.docs.get(`class_lessons/${LID}/quiz/live`);
-        assert.strictEqual(live.ranking.length, 10); assert.deepStrictEqual(live.counts, { answered: 30, correct: 15 });
+        assert.strictEqual(live.ranking.length, 5); assert.ok(live.ranking.every(r => r.score > 0)); assert.deepStrictEqual(live.counts, { answered: 30, correct: 15 });
     } finally { c.close(); }
 });
 
@@ -750,5 +750,68 @@ test('F-9: 반마다 퀴즈 수와 퀴즈마다 회차 수에 상한이 있다',
         c.clock.add(1000);
         const q = await c.call('POST', `/rooms/${RID}/quizzes`, { items: ITEMS }, T1);
         assert.strictEqual(q.status, 409); assert.strictEqual(q.body.error, 'quiz_limit');
+    } finally { c.close(); }
+});
+
+test('B-L2: 순위는 점수가 있는 위 5명만 학생도 읽는 문서에 쓴다', async () => {
+    const c = await setup();
+    try {
+        const sid = seatMany(c, 8);
+        const qid = await makeQuiz(c), runId = await liveRun(c, qid, 30);
+        await c.call('POST', act(qid, runId, 'next'), { from: -1 }, T1);
+        for (let no = 1; no <= 8; no++) await c.call('POST', ans(qid, runId), { idx: 0, answer: no <= 6 ? 1 : 0, reqId: 'bl2-' + sid(no) }, st(no, sid(no)));
+        await c.call('POST', act(qid, runId, 'reveal'), {}, T1);
+        const r = c.fb.docs.get(`class_lessons/${LID}/quiz/live`).ranking;
+        assert.strictEqual(r.length, 5); assert.ok(r.every(x => x.score > 0));
+    } finally { c.close(); }
+});
+test('A-L4: 문항 무효도 교사 속도 제한을 받는다', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await selfRun(c, qid);
+        const got = [];
+        for (let i = 0; i < 12; i++) got.push((await c.call('POST', act(qid, runId, 'void'), { idx: 0 }, T1)).status);
+        assert.ok(got.includes(429), got.join(','));
+    } finally { c.close(); }
+});
+test('C-L3: 무효 점수 다시 셈은 최신 무효 목록과 학생 답을 같은 트랜잭션에서 읽는다', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await selfRun(c, qid);
+        await c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'cl3-0001' }, st(3, S3));
+        await c.call('POST', ans(qid, runId), { idx: 1, answer: 'O', reqId: 'cl3-0002' }, st(3, S3));
+        await c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'cl3-0003' }, st(4, S4));
+        await c.call('POST', ans(qid, runId), { idx: 1, answer: 'X', reqId: 'cl3-0004' }, st(4, S4));
+        const p4 = stuP(qid, runId, S4), list = c.fb.list;
+        let once = false;
+        // 목록을 읽은 직후: 다른 창에서 1번이 무효가 되고, 거북(4번)의 셋째 답이 저장된다
+        c.fb.list = async (...a) => {
+            const r = await list(...a);
+            if (!once && a[0].endsWith('/students')) {
+                once = true;
+                const rp = runP(qid, runId), run = c.fb.docs.get(rp); c.fb.docs.set(rp, { ...run, voided: [...new Set([...(run.voided || []), 1])] });
+                const d = c.fb.docs.get(p4); c.fb.docs.set(p4, { ...d, answers: { ...d.answers, 2: { a: '오각형', ok: true, at: 1 } } });
+            }
+            return r;
+        };
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'void'), { idx: 0 }, T1)).status, 200);
+        assert.strictEqual(c.fb.docs.get(stuP(qid, runId, S3)).score, 0, '0, 1번이 무효');
+        assert.strictEqual(c.fb.docs.get(p4).score, 1, '새로 낸 2번만 맞음');
+    } finally { c.close(); }
+});
+test('D3: 실시간 그만하기는 지금 문항을 집계하고 회차를 닫는다', async () => {
+    const c = await setup();
+    try {
+        const qid = await makeQuiz(c), runId = await liveRun(c, qid, 30);
+        await c.call('POST', act(qid, runId, 'next'), { from: -1 }, T1);
+        await c.call('POST', ans(qid, runId), { idx: 0, answer: 1, reqId: 'd3-00001' }, st(3, S3));
+        assert.notStrictEqual((await c.call('POST', act(qid, runId, 'close'), {}, st(3, S3))).status, 200);
+        const r = await c.call('POST', act(qid, runId, 'close'), {}, T1);
+        assert.strictEqual(r.status, 200, r.raw);
+        assert.strictEqual(c.fb.docs.get(runP(qid, runId)).status, 'closed');
+        assert.strictEqual(c.fb.docs.get(`class_lessons/${LID}/quiz/live`).finished, true);
+        assert.ok(c.fb.docs.get(stuP(qid, runId, S3)).score > 0, '닫기 전에 지금 문항 점수를 매긴다');
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'next'), {}, T1)).status, 409);
+        assert.strictEqual((await c.call('POST', act(qid, runId, 'close'), {}, T1)).status, 200, '두 번 눌러도 괜찮다');
     } finally { c.close(); }
 });
