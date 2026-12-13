@@ -152,177 +152,225 @@ export async function reencodeMasked(blob, rects) {
     } finally { bmp.close(); }
 }
 
-/** 가리기 편집 창. 사각형을 끌어 그리고 저장하면 resolve(rects), 닫으면 resolve(null). */
-function openMaskEditor(blob, startRects = []) {
-    return new Promise(async (resolve) => {
-        const bmp = await createImageBitmap(blob);
-        const W = bmp.width, H = bmp.height;
-        const canvas = h('canvas', { class: 'mu-mask-canvas', width: W, height: H, 'aria-label': '가릴 곳을 끌어서 사각형으로 표시하세요' });
-        let rects = startRects.slice(), drag = null;
-        const draw = () => {
-            const g = canvas.getContext('2d');
-            g.drawImage(bmp, 0, 0);
-            g.fillStyle = '#000';
-            for (const r of normalizeRects(rects, W, H)) g.fillRect(r.x, r.y, r.w, r.h);
-            if (drag) { g.strokeStyle = '#0066cc'; g.lineWidth = Math.max(2, W / 400); g.strokeRect(drag.x, drag.y, drag.w, drag.h); }
-        };
-        const pt = (ev) => {
-            const b = canvas.getBoundingClientRect();
-            return { x: (ev.clientX - b.left) * W / b.width, y: (ev.clientY - b.top) * H / b.height };
-        };
-        canvas.addEventListener('pointerdown', (ev) => { canvas.setPointerCapture(ev.pointerId); const p = pt(ev); drag = { x: p.x, y: p.y, w: 0, h: 0 }; });
-        canvas.addEventListener('pointermove', (ev) => { if (!drag) return; const p = pt(ev); drag.w = p.x - drag.x; drag.h = p.y - drag.y; draw(); });
-        const end = () => { if (!drag) return; rects.push(drag); drag = null; rects = normalizeRects(rects, W, H); draw(); };
-        canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', () => { drag = null; draw(); });
-        const close = (val) => { bmp.close(); dlg.close(); dlg.remove(); resolve(val); };
-        const dlg = h('dialog', { class: 'mu-mask', 'aria-labelledby': 'mu-mask-title' },
-            h('h2', { id: 'mu-mask-title' }, '가리기'),
-            h('p', { class: 'mu-hint' }, '학생 이름, 얼굴, 연락처가 보이면 끌어서 검게 가리세요. 가린 그림만 올라가고, 가리기 전 그림은 올라가지 않습니다.'),
-            h('div', { class: 'mu-mask-wrap' }, canvas),
-            h('div', { class: 'row' },
-                h('button', { type: 'button', class: 'btn', onclick: () => { rects.pop(); draw(); } }, '하나 되돌리기'),
-                h('button', { type: 'button', class: 'btn', onclick: () => { rects = []; draw(); } }, '모두 지우기'),
-                h('span', { class: 'spacer' }),
-                h('button', { type: 'button', class: 'btn', onclick: () => close(null) }, '닫기'),
-                h('button', { type: 'button', class: 'btn primary', onclick: () => close(normalizeRects(rects, W, H)) }, '가리기 저장')));
-        dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(null); });
-        document.body.append(dlg);
+/**
+ * 쪽 크게 보기 창: 한 쪽씩 크게 넘겨 보며 끌어서 가리거나 뺀다. 보이는 그대로 남으므로 저장 단추가 따로 없다.
+ *   st: 올리기 상태, start: 처음 볼 자리(0부터), onMask(i, rects), onToggle(i) 는 바뀔 때 부른다. 돌려준 함수로 닫는다.
+ */
+function openViewer(st, start, { onMask, onToggle, onClose }) {
+    const order = st.pages.map((p, i) => (p.failed ? -1 : i)).filter((i) => i >= 0);
+    let i = start, bmp = null, rects = [], dirty = false, drag = null, turn = 0, closed = false;
+    const canvas = h('canvas', { class: 'mu-mask-canvas', 'aria-label': '가릴 곳을 끌어서 덮으세요' });
+    const title = h('h2', { id: 'mu-mask-title', tabindex: '-1' });
+    const undo = h('button', { type: 'button', class: 'btn-plain', onclick: () => { rects.pop(); dirty = true; draw(); } }, '되돌리기');
+    const out = h('button', { type: 'button', class: 'btn-plain', onclick: () => { onToggle(i); draw(); } });
+    const prev = h('button', { type: 'button', class: 'btn-plain', onclick: () => go(-1) }, '◀ 이전 쪽');
+    const next = h('button', { type: 'button', class: 'btn-plain', onclick: () => go(1) }, '다음 쪽 ▶');
+    const near = (d) => order[order.indexOf(i) + d];
+    function draw() {
+        const W = canvas.width, H = canvas.height, gone = st.excluded.has(i + 1);
+        title.textContent = `${i + 1}쪽${gone ? ' (뺀 쪽)' : ''}`;
+        out.textContent = gone ? '다시 넣기' : '이 쪽 빼기';
+        undo.disabled = !rects.length;
+        prev.disabled = near(-1) === undefined; next.disabled = near(1) === undefined;
+        if (!bmp) return;
+        const g = canvas.getContext('2d');
+        g.drawImage(bmp, 0, 0);
+        g.fillStyle = '#000';
+        for (const r of normalizeRects(rects, W, H)) g.fillRect(r.x, r.y, r.w, r.h);
+        if (drag) { g.strokeStyle = '#0066cc'; g.lineWidth = Math.max(2, W / 400); g.strokeRect(drag.x, drag.y, drag.w, drag.h); }
+    }
+    async function load(k) {
+        const my = ++turn, m = st.masks.get(k + 1);
+        bmp?.close(); bmp = null;
+        i = k; rects = m ? m.rects.slice() : []; dirty = false; drag = null;
+        const b = await createImageBitmap(m ? m.orig : st.pages[k].blob);
+        if (closed || my !== turn) { b.close(); return; }
+        bmp = b; canvas.width = b.width; canvas.height = b.height;
         draw();
-        dlg.showModal();
+    }
+    function keep() { if (dirty) { dirty = false; onMask(i, normalizeRects(rects, canvas.width, canvas.height)); } }
+    function go(d) { const k = near(d); if (k === undefined) return; keep(); load(k).catch(close); }
+    function close() { if (closed) return; keep(); closed = true; bmp?.close(); dlg.close(); dlg.remove(); onClose(i); }
+    const pt = (ev) => {
+        const b = canvas.getBoundingClientRect();
+        return { x: (ev.clientX - b.left) * canvas.width / b.width, y: (ev.clientY - b.top) * canvas.height / b.height };
+    };
+    canvas.addEventListener('pointerdown', (ev) => { if (!bmp) return; canvas.setPointerCapture(ev.pointerId); const p = pt(ev); drag = { x: p.x, y: p.y, w: 0, h: 0 }; });
+    canvas.addEventListener('pointermove', (ev) => { if (!drag) return; const p = pt(ev); drag.w = p.x - drag.x; drag.h = p.y - drag.y; draw(); });
+    canvas.addEventListener('pointerup', () => {
+        if (!drag) return;
+        const n = rects.length;
+        rects = normalizeRects([...rects, drag], canvas.width, canvas.height); drag = null;
+        if (rects.length > n) dirty = true;
+        draw();
     });
+    canvas.addEventListener('pointercancel', () => { drag = null; draw(); });
+    const dlg = h('dialog', { class: 'mu-mask', 'aria-labelledby': 'mu-mask-title' },
+        h('div', { class: 'mu-mask-head' }, title, h('p', { class: 'mu-hint' }, '이름, 얼굴, 연락처를 끌어서 덮으세요. 덮은 그림만 올라가요.')),
+        h('div', { class: 'mu-mask-wrap' }, canvas),
+        h('div', { class: 'row' }, prev, next, h('span', { class: 'spacer' }), undo, out,
+            h('button', { type: 'button', class: 'btn-primary', onclick: close }, '다 봤어요')));
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });   // Esc 로 닫아도 가린 것은 남는다
+    document.body.append(dlg);
+    dlg.showModal(); title.focus();
+    load(start).catch(close);
+    return close;
 }
+
+const STEPS = ['파일 고르기', '쪽 확인', '올리기'];
 
 /**
  * 자료 올리기 화면을 el 에 붙인다. 돌려받은 함수로 떼어 낸다(변환 중이면 취소).
+ * 파일 고르기, 쪽 확인, 올리기 차례로 그때 할 일만 보인다.
  * @param {HTMLElement} el
  * @param {{lid:string, api:{createAsset:Function, uploadPage:Function, finishAsset:Function}, onDone?:Function}} opts
  */
 export function mountMaterialUpload(el, { lid, api, onDone } = {}) {
-    let ac = null, state = null, busy = false, gone = false;
+    let ac = null, state = null, busy = false, gone = false, closeViewer = null;
     const queue = [];   // 여러 파일을 고르면 한 문서씩 확인하고 올린다
     let note = '';      // 앞 파일에서 생긴 문제(다음 파일 안내에 덮이지 않게)
-    const urls = new Set();
-    const url = (b) => { const u = URL.createObjectURL(b); urls.add(u); return u; };
-    const freeUrls = () => { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); };
+    const urls = new Map();
+    const url = (b) => { if (!urls.has(b)) urls.set(b, URL.createObjectURL(b)); return urls.get(b); };
+    const freeUrls = () => { for (const u of urls.values()) URL.revokeObjectURL(u); urls.clear(); };
 
+    const steps = STEPS.map((t, i) => h('li', {}, h('span', { class: 'mu-no', 'aria-hidden': 'true' }, String(i + 1)), t));
     const input = h('input', { type: 'file', multiple: true, accept: ACCEPT, class: 'mu-file', id: `mu-file-${lid}` });
     const status = h('p', { class: 'mu-status', role: 'status', 'aria-live': 'polite' }, '');
-    const bar = h('progress', { class: 'mu-progress', max: 1, value: 0, hidden: true });
+    const bar = h('progress', { class: 'mu-progress', max: 1, value: 0, 'aria-label': '진행', hidden: true });
     const grid = h('ol', { class: 'mu-grid', 'aria-label': '쪽 미리보기' });
     const confirmBox = h('input', { type: 'checkbox', id: `mu-ok-${lid}` });
-    const uploadBtn = h('button', { type: 'button', class: 'btn primary big', disabled: true, onclick: () => upload() }, '수업에 올리기');
-    const skipBtn = h('button', { type: 'button', class: 'btn', onclick: () => { if (busy) return; clearState(); say('이 문서는 올리지 않았어요.'); pump(); } }, '이 문서 빼기');
-    const cancelBtn = h('button', { type: 'button', class: 'btn', hidden: true, onclick: () => ac && ac.abort() }, '변환 멈추기');
+    const uploadBtn = h('button', { type: 'button', class: 'btn-primary', disabled: true, onclick: () => upload() }, '수업에 올리기');
+    const skipBtn = h('button', { type: 'button', class: 'btn-plain', onclick: () => { if (busy) return; clearState(); say('이 문서는 올리지 않았어요.'); pump(); } }, '올리지 않기');
+    const cancelBtn = h('button', { type: 'button', class: 'btn-plain', hidden: true, onclick: () => ac && ac.abort() }, '멈추기');
     const footer = h('div', { class: 'mu-footer', hidden: true },
-        h('label', { class: 'check', for: `mu-ok-${lid}` }, confirmBox, ' 학생 이름, 얼굴, 연락처가 보이는 쪽은 빼거나 가렸어요'),
+        h('label', { class: 'check', for: `mu-ok-${lid}` }, confirmBox, h('span', {}, '학생 이름, 얼굴, 연락처가 보이는 쪽은 빼거나 가렸어요')),
         uploadBtn, skipBtn);
     confirmBox.addEventListener('change', () => refreshButton());
 
     const drop = h('label', { class: 'mu-drop', for: `mu-file-${lid}` },
-        h('strong', {}, '수업 자료를 고르거나 여기로 끌어 놓으세요(여러 개도 돼요)'),
-        h('span', { class: 'mu-hint' }, 'PDF, 한/글(HWP, HWPX), PPTX, 그림. 50MB 미만, 200쪽까지. 파일은 이 기기에서만 그림으로 바뀌고 원본은 서버로 가지 않아요.'));
-    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
-    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); enqueue(e.dataTransfer?.files); });
+        h('span', { class: 'btn btn-primary' }, '파일 고르기'),
+        h('span', { class: 'mu-hint' }, '여기로 끌어 놓아도 돼요. PDF, 한/글, PPTX, 그림을 200쪽까지 올려요.'),
+        h('span', { class: 'mu-hint' }, '이 기기에서 그림으로 바꿔 올리고, 원본 파일은 보내지 않아요.'));
     input.addEventListener('change', () => { enqueue(input.files); input.value = ''; });
 
-    el.replaceChildren(h('section', { class: 'mu', 'aria-label': '수업 자료 올리기' }, drop, input, h('div', { class: 'row' }, bar, cancelBtn), status, grid, footer));
+    const root = h('section', { class: 'mu', 'aria-label': '수업 자료 올리기' }, h('ol', { class: 'mu-steps', 'aria-label': '올리는 순서' }, steps),
+        drop, input, status, h('div', { class: 'row mu-run' }, bar, cancelBtn), grid, footer);
+    // 확인하는 중에 끌어다 놓아도 브라우저가 파일을 열어 버리지 않게 화면 전체가 받는다
+    root.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) drop.classList.remove('over'); });
+    root.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); enqueue(e.dataTransfer?.files); });
+    el.replaceChildren(root);
+    setStep(1);
 
+    // 지금 단계만 보인다: 1 고르기(working 이면 바꾸는 중), 2 확인, 3 올리는 중
+    function setStep(n, working = false) {
+        root.dataset.step = String(n);
+        steps.forEach((li, i) => {
+            if (i + 1 === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+            li.firstChild.textContent = i + 1 < n ? '✓' : String(i + 1);
+        });
+        drop.hidden = n !== 1 || working;
+        bar.hidden = !working; cancelBtn.hidden = !(n === 1 && working);
+        if (working) bar.value = 0;
+        grid.hidden = footer.hidden = n !== 2;
+    }
     function say(msg) { status.textContent = [note, msg, queue.length ? `남은 문서 ${queue.length}개.` : ''].filter(Boolean).join(' '); }
-    function clearState() { state = null; freeUrls(); grid.replaceChildren(); footer.hidden = true; confirmBox.checked = false; refreshButton(); }
+    function clearState() { state = null; freeUrls(); grid.replaceChildren(); confirmBox.checked = false; setStep(1); refreshButton(); }
     function enqueue(files) {
         queue.push(...(files || []));
-        if (busy || state) say(state && !busy ? '지금 문서를 먼저 올리거나 빼 주세요.' : '차례로 바꿔 드릴게요.');
+        if (busy || state) say(state && !busy ? '지금 문서를 먼저 올려 주세요.' : '차례로 바꿔 드릴게요.');
         pump();
     }
     function pump() { if (!gone && !busy && !state && queue.length) start(queue.shift()); }
     function refreshButton() {
         const list = state ? buildPageList(state.pages, state.excluded) : [];
-        uploadBtn.disabled = busy || !list.length || !confirmBox.checked;
+        uploadBtn.disabled = busy || !list.length || !confirmBox.checked || !!state?.masking;   // 가린 그림을 만드는 동안에는 올리지 않는다
         uploadBtn.textContent = list.length ? `수업에 올리기(${list.length}쪽)` : '수업에 올리기';
     }
 
     async function start(file) {
         if (busy) return;
         const kind = kindOf(file.name);
-        if (!kind) { note = `${file.name}: 지원하지 않는 파일이에요(PDF, 한/글, PPTX, 그림만).`; say(''); pump(); return; }
-        busy = true; freeUrls(); grid.replaceChildren(); footer.hidden = true; confirmBox.checked = false;
-        ac = new AbortController(); cancelBtn.hidden = false; bar.hidden = false; bar.value = 0;
-        say(`${file.name} 을(를) 그림으로 바꾸는 중이에요.`);
+        if (!kind) { note = `${file.name}: 올릴 수 없는 파일이에요. PDF, 한/글, PPTX, 그림을 골라 주세요.`; say(''); pump(); return; }
+        busy = true; freeUrls(); grid.replaceChildren(); confirmBox.checked = false;
+        ac = new AbortController(); setStep(1, true);
+        say(`「${file.name}」 파일을 그림으로 바꾸는 중이에요.`);
+        let ready = false;
         try {
             const { convert } = await import('./convert/index.js');
             const r = await convert(file, { signal: ac.signal, onProgress: (p) => { bar.value = p.ratio || 0; if (p.message) say(p.message); } });
             if (gone) return;
-            state = { name: file.name, kind, pages: r.pages, thumbs: r.thumbs, excluded: new Set(), masks: new Map() };
+            state = { name: file.name, kind, pages: r.pages, thumbs: r.thumbs, excluded: new Set(), masks: new Map(), masking: 0 };
             const bad = r.pages.filter((p) => p.failed).length;
-            say(`${r.pages.length}쪽을 만들었어요.${bad ? ` ${bad}쪽은 바꾸지 못해 빠집니다.` : ''} 쪽을 확인하고 필요하면 빼거나 가리세요.${r.warnings.length ? ' ' + r.warnings.join(' ') : ''}`);
+            say(['쪽을 눌러 크게 보고, 학생 이름이나 얼굴이 있으면 가리거나 빼 주세요.', bad ? `${bad}쪽은 바꾸지 못해 빠져요.` : '', ...r.warnings].filter(Boolean).join(' '));
             note = '';
-            renderGrid();
-            footer.hidden = false;
+            grid.replaceChildren(...state.pages.map((p, i) => pageItem(i)));
+            ready = true;
         } catch (e) {
             if (gone) return;
             state = null;
             note = `${file.name}: ${e && e.message ? e.message : '바꾸지 못했어요.'}`; say('');
         } finally {
-            busy = false; cancelBtn.hidden = true; bar.hidden = true; ac = null; refreshButton();
+            busy = false; ac = null; setStep(ready ? 2 : 1); refreshButton();
         }
         pump();   // 실패했으면 다음 파일로(성공이면 state 가 있어 기다린다)
     }
 
-    function renderGrid() {
-        grid.replaceChildren(...state.pages.map((p, i) => {
-            const src = i + 1;
-            if (p.failed) {
-                return h('li', { class: 'mu-page failed' },
-                    h('div', { class: 'mu-thumb mu-thumb-failed', 'aria-hidden': 'true' }, '✕'),
-                    h('div', { class: 'mu-cap' }, `${src}쪽`, h('span', { class: 'mu-err' }, `바꾸지 못함: ${p.message}`)));
-            }
-            const out = state.excluded.has(src);
-            const masked = state.masks.has(src);
-            const img = h('img', { class: 'mu-thumb', src: url(state.thumbs[i]), alt: `${src}쪽 미리보기` });
-            return h('li', { class: 'mu-page' + (out ? ' excluded' : '') },
-                img,
-                h('div', { class: 'mu-cap' }, `${src}쪽`, masked ? h('span', { class: 'mu-tag' }, '가림') : null, out ? h('span', { class: 'mu-tag' }, '뺌') : null),
-                h('div', { class: 'row' },
-                    h('button', { type: 'button', class: 'btn', 'aria-pressed': out ? 'true' : 'false', onclick: () => { out ? state.excluded.delete(src) : state.excluded.add(src); renderGrid(); refreshButton(); } }, out ? '다시 넣기' : '빼기'),
-                    h('button', { type: 'button', class: 'btn', disabled: out, onclick: () => mask(i) }, '가리기')));
-        }));
-        refreshButton();
+    // 쪽 하나: 그림을 누르면 크게 보며 가리고, 모서리 글로 바로 뺀다
+    function pageItem(i) {
+        const src = i + 1, p = state.pages[i];
+        if (p.failed) {
+            return h('li', { class: 'mu-page failed' },
+                h('div', { class: 'mu-thumb mu-thumb-failed', 'aria-hidden': 'true' }, '✕'),
+                h('div', { class: 'mu-cap' }, `${src}쪽`, h('span', { class: 'mu-err' }, `빠져요: ${p.message}`)));
+        }
+        const out = state.excluded.has(src), masked = state.masks.has(src);
+        return h('li', { class: 'mu-page' + (out ? ' excluded' : '') },
+            h('button', { type: 'button', class: 'mu-open', 'aria-label': `${src}쪽 크게 보고 가리기${masked ? ', 가림' : ''}${out ? ', 뺌' : ''}`, onclick: () => look(i) },
+                h('img', { class: 'mu-thumb', src: url(state.thumbs[i]), alt: '' }),
+                h('span', { class: 'mu-cap' }, `${src}쪽`, masked ? h('span', { class: 'mu-tag' }, '가림') : null)),
+            h('button', { type: 'button', class: 'mu-out', 'aria-label': `${src}쪽 ${out ? '다시 넣기' : '빼기'}`, onclick: () => { toggle(i); grid.children[i].querySelector('.mu-out')?.focus(); } }, out ? '다시 넣기' : '빼기'));
+    }
+    function redraw(i) { grid.children[i]?.replaceWith(pageItem(i)); refreshButton(); }
+    function toggle(i) { const src = i + 1; if (!state.excluded.delete(src)) state.excluded.add(src); redraw(i); }
+    function look(i) {
+        if (busy || !state) return;
+        closeViewer = openViewer(state, i, { onMask: mask, onToggle: toggle, onClose: (k) => { closeViewer = null; grid.children[k]?.querySelector('.mu-open')?.focus(); } });
     }
 
-    async function mask(i) {
-        const src = i + 1;
-        const prev = state.masks.get(src);
-        const rects = await openMaskEditor(prev ? prev.orig : state.pages[i].blob, prev ? prev.rects : []);
-        if (!rects || gone) return;
-        const orig = prev ? prev.orig : state.pages[i].blob;   // 가리기 전 그림은 기기 메모리에만(다시 가리기용), 서버로 안 보냄
+    async function mask(i, rects) {
+        const st = state, src = i + 1, prev = st.masks.get(src);
+        const orig = prev ? prev.orig : st.pages[i].blob;   // 가리기 전 그림은 기기 메모리에만(다시 가리기용), 서버로 안 보냄
+        const origThumb = prev ? prev.origThumb : st.thumbs[i];
         if (!rects.length) {
-            if (prev) { state.pages[i] = { ...state.pages[i], blob: orig }; state.thumbs[i] = prev.origThumb; state.masks.delete(src); }
-            renderGrid(); return;
+            if (prev) { st.pages[i] = { ...st.pages[i], blob: orig }; st.thumbs[i] = origThumb; st.masks.delete(src); }
+            redraw(i); return;
         }
-        say(`${src}쪽을 가리는 중이에요.`);
-        const r = await reencodeMasked(orig, rects);
-        if (!r) { say(`${src}쪽을 가린 뒤 1MB 안으로 줄이지 못했어요. 이 쪽을 빼 주세요.`); return; }
-        state.masks.set(src, { rects, orig, origThumb: prev ? prev.origThumb : state.thumbs[i] });
-        state.pages[i] = { ...state.pages[i], blob: r.blob };
-        state.thumbs[i] = r.thumb;
-        say(`${src}쪽을 가렸어요.`);
-        renderGrid();
+        const m = { rects, orig, origThumb };
+        st.masks.set(src, m); st.masking++; refreshButton();
+        let r = null;
+        try { r = await reencodeMasked(orig, rects); } catch { /* 아래에서 쪽을 뺀다 */ }
+        st.masking--;
+        if (st.masks.get(src) === m) {   // 그사이 다시 가렸으면 새 것이 이긴다
+            if (r) { st.pages[i] = { ...st.pages[i], blob: r.blob }; st.thumbs[i] = r.thumb; }
+            else st.pages[i] = { failed: true, message: '가린 그림을 만들지 못했어요' };   // 가리지 못한 그림이 올라가지 않게 아예 뺀다
+        }
+        if (!gone && state === st) redraw(i);
     }
 
     async function upload() {
-        if (busy || !state) return;
+        if (busy || !state || state.masking) return;
         if (!api || typeof api.createAsset !== 'function' || typeof api.uploadPage !== 'function' || typeof api.finishAsset !== 'function') { say('올리기 연결이 아직 준비되지 않았어요.'); return; }
         const list = buildPageList(state.pages, state.excluded);
         if (!list.length) return;
-        if (list.length > MAX_PAGES) { say(`${MAX_PAGES}쪽까지만 올릴 수 있어요.`); return; }
-        busy = true; refreshButton(); bar.hidden = false; bar.value = 0;
+        if (list.length > MAX_PAGES) { say(`${MAX_PAGES}쪽까지만 올릴 수 있어요. 쪽을 빼 주세요.`); return; }
+        busy = true; refreshButton(); setStep(3, true);
         try {
             const { assetId } = await withRetry(() => api.createAsset(lid, { name: state.name.slice(0, 80), pages: list.length, kind: state.kind }));
             for (let k = 0; k < list.length; k++) {
                 if (gone) return;
                 const { n, src } = list[k];
-                say(`올리는 중: ${k + 1}/${list.length}쪽`);
+                say(`올리는 중이에요. ${k + 1}/${list.length}쪽`);
                 await withRetry(() => api.uploadPage(lid, assetId, n, state.pages[src - 1].blob, false));
                 await withRetry(() => api.uploadPage(lid, assetId, n, state.thumbs[src - 1], true));
                 bar.value = (k + 1) / list.length;
@@ -333,12 +381,12 @@ export function mountMaterialUpload(el, { lid, api, onDone } = {}) {
             clearState();
             if (typeof onDone === 'function') await onDone({ ...done, left: queue.length });
         } catch (e) {
-            say(`올리지 못했어요. ${e && e.message ? e.message : ''} 다시 눌러 주세요.`);
+            say(`올리지 못했어요. ${e && e.message ? e.message : ''} 「수업에 올리기」를 다시 눌러 주세요.`);
         } finally {
-            busy = false; bar.hidden = true; refreshButton();
+            busy = false; setStep(state ? 2 : 1); refreshButton();
         }
         pump();
     }
 
-    return () => { gone = true; if (ac) ac.abort(); freeUrls(); el.replaceChildren(); };
+    return () => { gone = true; if (ac) ac.abort(); closeViewer?.(); freeUrls(); el.replaceChildren(); };
 }
