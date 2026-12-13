@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <!-- Floating soap bubbles blown by Jjumi -->
+  <g>
+    <circle cx="156" cy="124" r="9.5" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5"/>
+    <circle cx="152" cy="120" r="2.5" fill="#FFFFFF"/>
+
+    <circle cx="180" cy="92" r="16" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5"/>
+    <path d="M 189 95 A 10 10 0 0 1 180 102" fill="none" stroke="#F1EDFF" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="174" cy="86" r="3.8" fill="#FFFFFF"/>
+
+    <circle cx="204" cy="48" r="24" fill="#CFE8FF" stroke="#3B2594" stroke-width="3.5"/>
+    <path d="M 218 52 A 15 15 0 0 1 204 63" fill="none" stroke="#F1EDFF" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="195" cy="39" r="5.5" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Puff breath lines -->
+  <path d="M 134 144 L 143 137" fill="none" stroke="#FFD34E" stroke-width="4" stroke-linecap="round"/>
+  <path d="M 139 152 L 149 149" fill="none" stroke="#FFD34E" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Character: Jjumi puffing cheeks to blow bubbles -->
+  <g transform="translate(88 144) rotate(4) scale(1.02)">
+    <!-- Legs and arms -->
+    <g fill="none" stroke="#3B2594" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M -16 41 L -20 62" stroke-width="12"/>
+      <path d="M 14 41 L 18 62" stroke-width="12"/>
+      <path d="M -46 6 Q -61 14 -58 27" stroke-width="11"/>
+      <path d="M 45 8 Q 58 6 64 -4" stroke-width="11"/>
+    </g>
+
+    <!-- Canonical speech-bubble body -->
+    <path d="M 0 -45 C 31 -45 52 -25 52 0 C 52 25 31 45 0 45 C -10 45 -19 43 -27 39 C -35 44 -45 47 -48 44 C -51 41 -48 33 -44 24 C -49 17 -52 9 -52 0 C -52 -25 -31 -45 0 -45 Z" fill="#6D4AE8" stroke="#3B2594" stroke-width="3.5" stroke-linejoin="round"/>
+
+    <!-- Puffed-cheek blowing face -->
+    <g>
+      <circle cx="-8" cy="-8" r="5.2" fill="#FFFFFF"/>
+      <circle cx="22" cy="-8" r="5.2" fill="#FFFFFF"/>
+      <!-- Puffed yellow cheeks -->
+      <circle cx="-18" cy="8" r="8.5" fill="#FFD34E"/>
+      <circle cx="31" cy="8" r="8.5" fill="#FFD34E"/>
+      <!-- Round blowing mouth -->
+      <circle cx="11" cy="9" r="5.8" fill="#3B2594" stroke="#FFFFFF" stroke-width="3.5"/>
+    </g>
+
+    <!-- Canonical yellow pencil -->
+    <g transform="translate(0 -51) rotate(-14)">
+      <path d="M -14 -6 L -18 -6 C -21 -6 -22 -3.5 -22 0 C -22 3.5 -21 6 -18 6 L -14 6 Z" fill="#FFFFFF"/>
+      <rect x="-14" y="-6" width="4" height="12" fill="#3B2594"/>
+      <rect x="-10" y="-6" width="21" height="12" fill="#FFD34E"/>
+      <polygon points="11,-6 22,0 11,6" fill="#FFFFFF"/>
+      <polygon points="17.5,-2.5 22,0 17.5,2.5" fill="#3B2594"/>
+      <path d="M -18 -6 L 11 -6 L 22 0 L 11 6 L -18 6 C -21 6 -22 3.5 -22 0 C -22 -3.5 -21 -6 -18 -6 Z" fill="none" stroke="#3B2594" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

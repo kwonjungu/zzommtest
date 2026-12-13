@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- Side urgency motion lines -->
+  <path d="M 16 48 Q 11 60 16 72" fill="none" stroke="#FFD34E" stroke-width="5" stroke-linecap="round"/>
+  <path d="M 104 48 Q 109 60 104 72" fill="none" stroke="#FFD34E" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- Hourglass glass body -->
+  <path d="M 34 26 L 86 26 C 86 46 69 54 66 60 C 69 66 86 74 86 94 L 34 94 C 34 74 51 66 54 60 C 51 54 34 46 34 26 Z" fill="#CFE8FF"/>
+
+  <!-- Yellow sand (small amount left on top, big pile on bottom) -->
+  <path d="M 46 44 L 74 44 C 69 51 63 55 60 58 C 57 55 51 51 46 44 Z" fill="#FFD34E"/>
+  <path d="M 60 57 L 60 76" fill="none" stroke="#FFD34E" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M 38 92 C 42 78 52 72 60 72 C 68 72 78 78 82 92 Z" fill="#FFD34E"/>
+
+  <!-- Flat white glass shine -->
+  <path d="M 42 33 Q 42 40 47 45" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- Bold outline over glass -->
+  <path d="M 34 26 L 86 26 C 86 46 69 54 66 60 C 69 66 86 74 86 94 L 34 94 C 34 74 51 66 54 60 C 51 54 34 46 34 26 Z" fill="none" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- Top and bottom caps -->
+  <rect x="26" y="14" width="68" height="13" rx="6.5" fill="#6D4AE8" stroke="#3B2594" stroke-width="4"/>
+  <rect x="26" y="93" width="68" height="13" rx="6.5" fill="#6D4AE8" stroke="#3B2594" stroke-width="4"/>
+</svg>

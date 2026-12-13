@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- Sparkles -->
+  <path d="M 18 16 L 20.5 22 L 26.5 24.5 L 20.5 27 L 18 33 L 15.5 27 L 9.5 24.5 L 15.5 22 Z" fill="#FFD34E" stroke="#3B2594" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 102 18 L 104 23 L 109 25 L 104 27 L 102 32 L 100 27 L 95 25 L 100 23 Z" fill="#CFE8FF" stroke="#3B2594" stroke-width="2.5" stroke-linejoin="round"/>
+
+  <!-- Bow loops -->
+  <path d="M 58 40 C 40 37 26 26 34 16 C 42 8 55 21 59 36 Z" fill="#FFD34E" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M 62 40 C 80 37 94 26 86 16 C 78 8 65 21 61 36 Z" fill="#FFD34E" stroke="#3B2594" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="60" cy="38" r="8" fill="#FFC83D" stroke="#3B2594" stroke-width="4"/>
+
+  <!-- Gift box body -->
+  <rect x="24" y="54" width="72" height="52" rx="10" fill="#D9417A" stroke="#3B2594" stroke-width="4"/>
+  <rect x="52" y="54" width="16" height="52" fill="#FFD34E" stroke="#3B2594" stroke-width="3.5"/>
+
+  <!-- Gift box lid -->
+  <rect x="18" y="38" width="84" height="20" rx="8" fill="#D9417A" stroke="#3B2594" stroke-width="4"/>
+  <rect x="52" y="38" width="16" height="20" fill="#FFD34E" stroke="#3B2594" stroke-width="3.5"/>
+</svg>
