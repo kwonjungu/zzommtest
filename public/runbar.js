@@ -1,135 +1,70 @@
-// 수업 진행 막대(선생님): 문서 넣기, 수업 순서, 이전과 다음, 질문 띄우기. docs/MVP.md, MVP-CONTRACT.md
-// 수업 화면(lesson.js, D 줄 몫)의 위 막대 아래에 진행 막대를 하나 더 붙인다. 수업 문서(step, stepVer)는 듣고, 수업 순서(교사만)는 서버에서 받는다.
-
-import { h, toast, errText, focusView } from './ui.js';
+// 선생님 수업 진행: 과목 탭(위), 수업 내용 목록(왼쪽), 이전과 다음(자료 아래), 질문(오른쪽 좌석표 위). 틀은 lesson.js 가 만든다.
+// - 과목 탭을 누르면 선생님만 그 과목을 본다. 학생 화면은 「띄우기」를 눌러야 바뀐다(아스트라 D-D2-2).
+// - 수업 내용(문서, 질문, 빈 칠판)은 언제든 더한다. 이전과 다음은 학생이 보는 과목 안에서만 움직인다.
+// - 수업 문서(step, stepVer)는 듣고, 순서(plan, 교사만)는 서버에서 받는다. 데이터 모양은 lib/plan.js.
+import { h, toast, errText } from './ui.js';
 import * as api from './api.js';
 import { mountTeacherQuestion } from './teacher-question.js';
 
+const SUBJECTS = ['국어', '수학', '사회', '과학', '영어', '음악', '미술', '체육', '창체'];
+const icon = n => h('img', { class: 'ic', src: `/assets/theme/ic-${n}.svg`, alt: '', 'aria-hidden': 'true' });
+
 export function mountRunBar({ lid }) {
   const host = document.querySelector('.lesson');
-  if (!host) return { destroy() {} };
-  let lesson = null, plan = { items: [], ver: 0 };
-  const offs = [];
-  const where = h('span', { class: 'run-where', 'aria-live': 'polite' }, '아직 자료가 없어요');
-  const prev = h('button', { class: 'btn-plain run-btn', type: 'button', disabled: true }, '◀ 이전');
-  const next = h('button', { class: 'btn-primary run-btn', type: 'button', disabled: true }, '다음 ▶');
-  const upload = h('button', { class: 'btn-plain', type: 'button' }, '문서 넣기');
-  const order = h('button', { class: 'btn-plain', type: 'button' }, '수업 순서');
-  const ask = h('button', { class: 'btn-plain', type: 'button' }, '지금 질문하기');
-  const big = h('button', { class: 'btn-plain', type: 'button', 'aria-pressed': 'false' }, '크게 보기');
-  const bar = h('div', { class: 'run-bar', role: 'toolbar', 'aria-label': '수업 진행' }, prev, where, next, h('span', { class: 'spacer' }), upload, order, ask, big);
-  const panel = h('section', { class: 'run-panel', hidden: true, 'aria-label': '수업 준비' });
-  const head = host.querySelector('.lesson-bar');
-  const qbox = h('section', { class: 'run-panel run-question', hidden: true, 'aria-label': '지금 질문' });
-  // 문서 탭: 올린 문서를 이름으로 왔다 갔다 한다. 지금 문서를 한 번 더 누르면 쪽 목록이 열린다
-  const tabs = h('div', { class: 'doc-tabs', hidden: true, role: 'toolbar', 'aria-label': '문서' });
-  const strip = h('div', { class: 'doc-strip', hidden: true, role: 'toolbar', 'aria-label': '쪽 바로 가기' });
-  if (head) head.after(bar, tabs, strip, qbox, panel); else host.prepend(bar, tabs, strip, qbox, panel);
+  const find = c => host?.querySelector(c);
+  if (!host || !find('.contents')) return { destroy() {} };
+  let lesson = null, plan = { items: [], tabs: [{ id: 't0', name: '수업' }], ver: 0 }, view = '', picked = '', busy = false, dead = false;
+  const offs = [], names = new Map(), qtext = new Map(), gone = new AbortController();
 
+  // ---- 자리 ----
+  const tabsEl = h('div', { class: 'subject-tabs', role: 'tablist', 'aria-label': '과목' });
+  find('.tabs-slot').replaceChildren(tabsEl);
+  const notice = h('div', { class: 'live-note', hidden: true });
+  const list = h('ol', { class: 'content-list' });
+  const addBtn = h('button', { class: 'btn-primary add-content', type: 'button' }, '+ 내용 추가');
+  find('.contents').replaceChildren(addBtn, notice, list);
+  const prev = h('button', { class: 'btn-plain run-btn', type: 'button', disabled: true }, '이전');
+  const where = h('span', { class: 'run-where', 'aria-live': 'polite' });
+  const next = h('button', { class: 'btn-primary run-btn', type: 'button', disabled: true }, '다음');
+  const ask = h('button', { class: 'btn-plain', type: 'button' }, '지금 질문');
+  const showList = h('button', { class: 'btn-plain only-narrow', type: 'button', 'aria-pressed': 'false' }, '내용');
+  const nav = h('div', { class: 'run-bar', role: 'toolbar', 'aria-label': '수업 진행' }, showList, h('span', { class: 'spacer' }), prev, where, next, h('span', { class: 'spacer' }), ask);
+  find('.lesson-center').append(nav);
+  const qbox = h('section', { class: 'run-question', hidden: true, 'aria-label': '지금 질문' });
+  find('.side').prepend(qbox);
+  const big = h('button', { class: 'btn-plain', type: 'button' }, 'TV 화면으로 크게');
+  const small = h('button', { class: 'btn-plain big-exit', type: 'button' }, '원래대로');
+  find('.more-slot')?.append(big); nav.append(small);
   const question = mountTeacherQuestion(qbox, { lid, api });
-  const idx = () => plan.items.findIndex(it => it.id === lesson?.step?.id);
-  // ---- 문서 묶음: 쪽은 assetId 로, 질문은 바로 앞 쪽의 문서에 딸린 것으로 본다 ----
-  const names = new Map();   // assetId → 문서 이름
-  const LAST = `class_last:${lid}`;
-  let last = {};             // assetId → 그 문서에서 마지막으로 보던 항목 id(새로 고쳐도 남게 이 기기에 저장)
-  try { last = JSON.parse(sessionStorage.getItem(LAST) || '{}') || {}; } catch { /* 처음부터 */ }
-  const docs = () => {
-    const out = new Map();
-    for (const it of plan.items) if (it.kind === 'page') { if (!out.has(it.assetId)) out.set(it.assetId, []); out.get(it.assetId).push(it); }
+
+  // ---- 계산 ----
+  const at = id => plan.items.findIndex(x => x.id === id);
+  const now = () => plan.items[at(lesson?.step?.id)] || null;
+  const inTab = t => plan.items.filter(x => x.tab === t);
+  const liveTab = () => now()?.tab || '';
+  const tabName = id => plan.tabs.find(x => x.id === id)?.name || '';
+  const title = it => it.kind === 'question' ? (qtext.get(it.qid) || '질문') : it.assetId ? (names.get(it.assetId) || '문서').replace(/\.(pdf|pptx|hwpx?|png|jpe?g|webp)$/i, '') : (it.name || '빈 칠판');
+  // 카드 묶음: 이어진 같은 문서의 쪽을 한 장으로. 질문이 사이에 끼면 두 장이 된다(실제 차례 그대로)
+  function cards(t) {
+    const out = [];
+    for (const it of inTab(t)) {
+      const c = out.at(-1);
+      if (c && it.assetId && c.items[0].assetId === it.assetId) c.items.push(it); else out.push({ key: it.id, items: [it] });
+    }
     return out;
-  };
-  const docOf = i => { for (let k = i; k >= 0; k--) if (plan.items[k].kind === 'page') return plan.items[k].assetId; return ''; };
-  const docName = id => names.get(id) || '문서';
-  const pageLabel = it => `${docName(it.assetId)} ${(docs().get(it.assetId) || []).indexOf(it) + 1}쪽`;
-  let stripOpen = false;
-
-  const refresh = () => {
-    const i = idx(), n = plan.items.length, it = plan.items[i];
-    prev.disabled = !(i > 0);
-    next.disabled = !(n && i < n - 1);
-    if (!n) where.textContent = '아직 자료가 없어요. 「문서 넣기」를 눌러요.';
-    else if (i < 0) where.textContent = `준비됐어요. ${n}단계`;
-    else if (it.kind === 'question') where.textContent = '질문';
-    else { const ps = docs().get(it.assetId); where.textContent = `${ps.indexOf(it) + 1} / ${ps.length}쪽`; }
-    const to = plan.items[i + 1];
-    next.textContent = i < 0 && n ? '수업 시작 ▶' : to?.kind === 'question' ? '다음 질문 ▶' : it && to && docOf(i) !== to.assetId ? '다음 문서 ▶' : '다음 ▶';
-    if (i < 0 && n) next.disabled = false;
-    if (it?.kind === 'page' && last[it.assetId] !== it.id) { last[it.assetId] = it.id; try { sessionStorage.setItem(LAST, JSON.stringify(last)); } catch { /* 무시 */ } }
-    drawTabs();
-  };
-  let drawn = '';
-  function drawTabs() {
-    const ds = docs(), i = idx(), cur = i < 0 ? '' : docOf(i), curId = plan.items[i]?.id || '';
-    const key = JSON.stringify([plan.ver, [...names], cur, curId, stripOpen]);
-    if (key === drawn) return;   // 같은 모양이면 다시 그리지 않는다(누르는 중 초점이 사라지지 않게)
-    drawn = key;
-    tabs.hidden = !ds.size;
-    tabs.replaceChildren(...[...ds].map(([id, ps]) => h('button', { class: 'doc-tab', type: 'button', title: docName(id), 'aria-pressed': String(id === cur), ...(id === cur ? { 'aria-expanded': String(stripOpen) } : {}),
-      onclick: () => { if (id === cur) { stripOpen = !stripOpen; drawTabs(); } else openDoc(id); } },
-      h('span', { class: 'doc-name' }, docName(id)), h('span', { class: 'doc-count' }, id === cur ? (stripOpen ? '쪽 접기 ▴' : '쪽 보기 ▾') : `${ps.length}쪽`))));
-    const ps = ds.get(cur) || [];
-    strip.hidden = !stripOpen || !ps.length;
-    if (strip.hidden) { strip.replaceChildren(); return; }
-    strip.replaceChildren(...ps.map((it, k) => {
-      const pic = h('span', { class: 'plan-thumb', 'aria-hidden': 'true' }, String(k + 1));
-      loadThumb(it.pageNo, pic);
-      return h('button', { class: 'doc-page', type: 'button', 'aria-label': `${k + 1}쪽으로 가기`, ...(it.id === curId ? { 'aria-current': 'true' } : {}), onclick: () => jump(it.id) }, pic, h('span', {}, `${k + 1}`));
-    }));
-    strip.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
   }
-  // 문서를 바꾸면 그 문서에서 마지막으로 보던 쪽으로(처음이면 첫 쪽)
-  function openDoc(id) { const ps = docs().get(id) || []; const to = ps.find(x => x.id === last[id]) || ps[0]; if (to) jump(to.id); }
-  async function jump(id) {
-    if (busy || id === lesson?.step?.id) return;
-    busy = true;
-    try { await api.step(lid, id, lesson?.stepVer || 0); }
-    catch (e) { toast(e.code === 'stale_step' ? '화면이 바뀌었어요. 한 번 더 눌러 주세요.' : errText(e)); }
-    finally { busy = false; refresh(); }
-  }
-  let busy = false;
-  const go = async delta => {
-    if (busy) return;
-    const i = idx(), target = plan.items[i < 0 ? 0 : i + delta];
-    if (!target) return;
-    prev.disabled = next.disabled = true;
-    await jump(target.id);
-  };
-  prev.addEventListener('click', () => go(-1));
-  next.addEventListener('click', () => go(1));
-  upload.addEventListener('click', () => openUploadPanel());
-  order.addEventListener('click', () => openPlanPanel());
-  ask.addEventListener('click', () => openQuickQuestion());
-  // 크게 보기: TV 에 띄울 때 좌석표(별명)와 위 막대를 숨기고 자료를 키운다
-  const setBig = on => { document.body.classList.toggle('big-view', on); big.setAttribute('aria-pressed', String(on)); big.textContent = on ? '원래대로' : '크게 보기'; };
-  big.addEventListener('click', async () => {
-    const on = !document.body.classList.contains('big-view');
-    setBig(on);
-    try { if (on) await document.documentElement.requestFullscreen?.(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* 전체 화면을 못 써도 크게는 보인다 */ }
-  });
-  const onFull = () => { if (!document.fullscreenElement) setBig(false); };
-  document.addEventListener('fullscreenchange', onFull);
-  // 화살표와 PageUp, PageDown(발표 리모컨)으로 넘기기. 글을 적는 중이거나 창이 열려 있으면 건드리지 않는다
-  const onKey = e => {
-    if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-    if (e.target.closest?.('input, textarea, select, [contenteditable], dialog') || document.querySelector('dialog[open]')) return;
-    const d = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
-    if (!d) return;
-    e.preventDefault();
-    if (!(d > 0 ? next : prev).disabled) go(d);
-  };
-  document.addEventListener('keydown', onKey);
+  // 과목마다, 문서마다 마지막으로 보던 곳(새로 고쳐도 남게 이 기기에)
+  const KEY = `class_last:${lid}`;
+  let last = {};
+  try { last = JSON.parse(sessionStorage.getItem(KEY) || '{}') || {}; } catch { /* 처음부터 */ }
+  const lastIn = c => c.items.find(x => x.id === last[c.items[0].assetId + c.items[0].tab]) || c.items[0];
 
-  (async () => {
-    try { offs.push(await api.watchDoc(`class_lessons/${lid}`, l => { lesson = l; refresh(); question.update(l); }, () => {})); } catch { /* 수업 화면이 따로 알린다 */ }
-    await loadPlan();
-  })();
-
-  // 순서와 준비한 질문은 교사만 바꾸므로 구독하지 않고 서버에서 받는다(바꾼 뒤 응답으로 갱신)
-  const qtext = new Map();   // qid → 질문 글(순서 목록 이름)
+  // ---- 서버 ----
   function setPlan(p) {
-    plan = p && Array.isArray(p.items) ? p : { items: [], ver: 0 };
-    refresh();
-    if (!panel.hidden && panel.dataset.kind === 'plan') renderPlan();
+    if (dead || !p || !Array.isArray(p.items)) return;
+    plan = { ...p, tabs: p.tabs?.length ? p.tabs : plan.tabs };
+    if (!plan.tabs.some(x => x.id === view)) view = liveTab() || plan.tabs[0].id;
+    draw();
   }
   async function loadPlan() {
     try {
@@ -139,130 +74,233 @@ export function mountRunBar({ lid }) {
       setPlan(p.plan);
     } catch (e) { toast(errText(e)); }
   }
-  // 순서 편집. 다른 창에서 먼저 바꿨으면(409) 최신 순서를 받아 한 번 더
-  async function editPlan(op) {
+  // 다른 창에서 먼저 바꿨으면(409) 최신 순서를 받아 한 번 더. 자리는 숫자가 아니라 after(항목 id)로 보내 서버가 다시 센다
+  async function edit(op) {
     for (let k = 0; ; k++) {
-      try { const r = await api.planEdit(lid, { ...op, baseVer: plan.ver || 0 }); setPlan(r.plan); return r.plan; }
+      try { const r = await api.planEdit(lid, { ...op, baseVer: plan.ver || 0 }); setPlan(r.plan); return r; }
       catch (e) { if (e.code !== 'stale_plan' || k) throw e; await loadPlan(); }
     }
   }
-
-  // ---- 판 열고 닫기 ----
-  function openPanel(kind, title, ...kids) {
-    panel.dataset.kind = kind;
-    panel.replaceChildren(h('div', { class: 'row-between' }, h('h2', { tabindex: '-1' }, title),
-      h('button', { class: 'btn-plain', type: 'button', onclick: closePanel }, '닫기')), ...kids);
-    panel.hidden = false;
-    focusView(panel);
+  const tryEdit = async op => { try { return await edit(op); } catch (e) { toast(errText(e)); return null; } };
+  async function show(id) {   // 학생에게 띄우기
+    if (busy || !id || id === lesson?.step?.id) return;
+    busy = true; drawNav();
+    try { const r = await api.step(lid, id, lesson?.stepVer || 0); if (lesson && r.stepVer > (lesson.stepVer || 0)) lesson = { ...lesson, step: r.step, stepVer: r.stepVer }; picked = ''; view = plan.items[at(id)]?.tab || view; }
+    catch (e) { toast(e.code === 'stale_step' ? '화면이 바뀌었어요. 한 번 더 눌러 주세요.' : errText(e)); }
+    finally { busy = false; draw(); }
   }
-  let closeUpload = null;   // 변환 중에 닫으면 멈춘다
-  function closePanel() { try { closeUpload?.(); } catch { /* 이미 정리됨 */ } closeUpload = null; panel.hidden = true; panel.replaceChildren(); delete panel.dataset.kind; }
+  const go = d => {
+    const cur = now(), seq = inTab(cur ? cur.tab : view);
+    show(cur ? seq[seq.indexOf(cur) + d]?.id : seq[0]?.id);
+  };
 
-  // 올리거나 가져온 문서를 순서 끝에 넣는다. 첫 문서면 바로 첫 쪽을 띄운다(교사가 누를 일을 줄인다, 설계서 1-3)
-  async function addDoc(asset) {
+  // ---- 그리기 ----
+  let drawn = '';
+  function draw() {
+    const cur = now();
+    if (cur) {
+      const k = cur.assetId + cur.tab;
+      if (cur.assetId && last[k] !== cur.id) { last[k] = cur.id; }
+      last['tab' + cur.tab] = cur.id;
+      try { sessionStorage.setItem(KEY, JSON.stringify(last)); } catch { /* 무시 */ }
+    }
+    drawNav();
+    const key = JSON.stringify([plan, view, picked, cur?.id, [...names], [...qtext]]);
+    if (key === drawn) return;   // 같은 모양이면 그대로(누르는 중 초점이 사라지지 않게)
+    drawn = key;
+    drawTabs(); drawList();
+  }
+  function drawNav() {
+    const cur = now(), seq = cur ? inTab(cur.tab) : inTab(view), i = seq.indexOf(cur);
+    prev.disabled = busy || i < 1;
+    next.disabled = busy || !seq.length || i === seq.length - 1;
+    const to = seq[i + 1];
+    next.textContent = !cur && seq.length ? '수업 시작' : to?.kind === 'question' ? '다음 질문' : '다음';
+    if (!cur) { where.textContent = ''; return; }
+    const pages = cur.assetId ? seq.filter(x => x.assetId === cur.assetId) : [];
+    where.textContent = pages.length ? `${pages.indexOf(cur) + 1} / ${pages.length}쪽` : title(cur);
+  }
+  function drawTabs() {
+    const live = liveTab();
+    tabsEl.replaceChildren(...plan.tabs.map(t => h('button', { class: 'subject-tab', type: 'button', role: 'tab', 'aria-selected': String(t.id === view),
+      onclick: () => { if (t.id === view) return tabMenu(t); view = t.id; picked = ''; draw(); } },
+      h('span', {}, t.name), t.id === live ? h('span', { class: 'on-air' }, '띄움') : '')),
+      h('button', { class: 'subject-tab subject-add', type: 'button', 'aria-label': '과목 추가', title: '과목 추가', onclick: () => tabForm() }, '+'));
+    tabsEl.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+  const seen = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { seen.unobserve(e.target); loadThumb(Number(e.target.dataset.page), e.target); } }, { rootMargin: '200px' });
+  function pic(it, label) {
+    const el = h('span', { class: 'thumb', 'aria-hidden': 'true' }, it.kind === 'question' ? icon('question') : it.assetId ? label || '' : icon('board'));
+    if (it.assetId) { el.dataset.page = it.pageNo; if (thumbs.has(it.pageNo)) loadThumb(it.pageNo, el); else seen.observe(el); }
+    return el;
+  }
+  const thumbs = new Map();   // pageNo → 미리보기 주소(blob). 보이는 것만 받는다
+  async function loadThumb(pageNo, el) {
+    try {
+      if (!thumbs.has(pageNo)) thumbs.set(pageNo, api.pageImage(lid, pageNo, { thumb: true }));
+      el.replaceChildren(h('img', { src: await thumbs.get(pageNo), alt: '' }));
+    } catch { thumbs.delete(pageNo); }
+  }
+  function drawList() {
+    const cur = now(), live = liveTab(), away = !!cur && view !== live, cs = cards(view);
+    notice.hidden = !away;
+    if (away) {
+      const target = picked || last['tab' + view] || inTab(view)[0]?.id;
+      notice.replaceChildren(h('p', {}, `학생은 지금 「${tabName(live)}」을(를) 봐요.`),
+        at(target) >= 0 ? h('button', { class: 'btn-primary', type: 'button', onclick: () => show(target) }, '학생에게 띄우기') : '');
+    }
+    if (!cs.length) {
+      list.replaceChildren(h('li', { class: 'content-empty' }, h('img', { src: '/assets/theme/jjumi-empty.svg', alt: '' }), h('p', {}, '문서나 질문을 추가해요.')));
+      return;
+    }
+    list.replaceChildren(...cs.map((c, i) => {
+      const one = c.items[0], on = !!cur && c.items.includes(cur), sel = c.items.some(x => x.id === picked), many = c.items.length > 1;
+      const pages = one.assetId ? inTab(view).filter(x => x.assetId === one.assetId) : [];
+      const sub = !one.assetId ? '' : c.items.length === pages.length ? `${pages.length}쪽` : many ? `${pages.indexOf(one) + 1}~${pages.indexOf(c.items.at(-1)) + 1}쪽` : `${pages.indexOf(one) + 1}쪽`;
+      const choose = id => { if (away) { picked = id; draw(); } else show(id); };
+      return h('li', { class: 'content-card' + (on ? ' is-on' : '') + (sel ? ' is-picked' : '') },
+        h('div', { class: 'content-head' },
+          h('button', { class: 'content-main', type: 'button', ...(on ? { 'aria-current': 'true' } : {}), onclick: () => { if (!on) choose(lastIn(c).id); } },
+            pic(one), h('span', { class: 'content-text' }, h('span', { class: 'content-title' }, title(one)), sub ? h('span', { class: 'content-sub' }, sub) : '')),
+          h('button', { class: 'content-more', type: 'button', 'aria-label': `${title(one)} 더 보기`, onclick: () => cardMenu(cs, i) }, icon('more'))),
+        many && (on || sel) ? h('div', { class: 'content-pages' }, c.items.map(x => h('button', { class: 'content-page', type: 'button', 'aria-label': `${pages.indexOf(x) + 1}쪽`, ...(x === cur || x.id === picked ? { 'aria-current': 'true' } : {}), onclick: () => choose(x.id) },
+          pic(x, String(pages.indexOf(x) + 1)), h('span', {}, String(pages.indexOf(x) + 1))))) : '');
+    }));
+    list.querySelector('.content-page[aria-current], .is-on')?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  // ---- 창(한 번에 하나) ----
+  let closeUpload = null;
+  const sheet = h('dialog', { class: 'sheet' });
+  host.append(sheet);
+  sheet.addEventListener('close', () => { try { closeUpload?.(); } catch { /* 이미 정리됨 */ } closeUpload = null; sheet.replaceChildren(); });
+  const closeSheet = () => { if (sheet.open) sheet.close(); };
+  function openSheet(name, ...kids) {
+    closeSheet();
+    sheet.replaceChildren(h('div', { class: 'sheet-head' }, h('h2', {}, name), h('button', { class: 'btn-plain', type: 'button', onclick: closeSheet }, '닫기')), ...kids);
+    sheet.className = 'sheet';
+    sheet.showModal();
+  }
+  const row = (label, fn, { cls = 'btn-plain', ic = '', off = false } = {}) => h('button', { class: 'menu-row ' + cls, type: 'button', disabled: off, onclick: () => { closeSheet(); fn(); } }, ic ? icon(ic) : '', label);
+
+  function addMenu() {
+    openSheet(`「${tabName(view)}」에 추가`, h('div', { class: 'add-grid' },
+      row('문서와 그림', openUpload, { ic: 'doc' }), row('질문', () => questionForm({ now: false }), { ic: 'question' }),
+      row('빈 칠판', async () => { const r = await tryEdit({ op: 'add_board', tab: view }); if (r && !lesson?.step) show(r.id); }, { ic: 'board' })));
+  }
+  function cardMenu(cs, i) {
+    const c = cs[i], ids = c.items.map(x => x.id), on = ids.includes(lesson?.step?.id);
+    const order = to => { const a = cs.slice(); a.splice(i, 1); a.splice(to, 0, c); return tryEdit({ op: 'order', tab: view, ids: a.flatMap(x => x.items.map(y => y.id)) }); };
+    openSheet(title(c.items[0]),
+      h('div', { class: 'menu' },
+        on ? '' : row('학생에게 띄우기', () => show(lastIn(c).id), { cls: 'btn-primary' }),
+        row('이 뒤에 질문 넣기', () => questionForm({ after: on ? lesson.step.id : ids.at(-1) })),
+        row('위로', () => order(i - 1), { off: i === 0 }), row('아래로', () => order(i + 1), { off: i === cs.length - 1 }),
+        row('빼기', () => { if (window.confirm(`「${title(c.items[0])}」을(를) 뺄까요?`)) tryEdit({ op: 'remove_items', ids }); }, { cls: 'btn-warn', off: on })),
+      on ? h('p', { class: 'muted small' }, '학생이 보고 있어서 지금은 뺄 수 없어요.') : '');
+  }
+  function tabForm(t) {
+    const inp = h('input', { type: 'text', maxlength: '12', value: t?.name || '', 'aria-label': '과목 이름', placeholder: '예: 아침 활동' });
+    const save = async name => {
+      if (!name.trim()) return inp.focus();
+      closeSheet();
+      const r = await tryEdit(t ? { op: 'rename_tab', id: t.id, name } : { op: 'add_tab', name });
+      if (r?.id) { view = r.id; draw(); }
+    };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') save(inp.value); });
+    openSheet(t ? '과목 이름 바꾸기' : '과목 추가', h('div', { class: 'chips' }, SUBJECTS.map(n => h('button', { class: 'btn-plain', type: 'button', onclick: () => save(n) }, n))),
+      h('div', { class: 'row' }, inp, h('button', { class: 'btn-primary', type: 'button', onclick: () => save(inp.value) }, t ? '바꾸기' : '추가')));
+  }
+  function tabMenu(t) {
+    openSheet(t.name, h('div', { class: 'menu' }, row('이름 바꾸기', () => tabForm(t)),
+      row('과목 닫기', () => { const n = inTab(t.id).length; if (!n || window.confirm(`「${t.name}」에 담긴 내용도 함께 빠져요. 닫을까요?`)) tryEdit({ op: 'remove_tab', id: t.id }); }, { cls: 'btn-warn', off: plan.tabs.length < 2 || liveTab() === t.id })),
+      liveTab() === t.id ? h('p', { class: 'muted small' }, '학생이 보고 있는 과목은 닫을 수 없어요.') : '');
+  }
+
+  // ---- 문서 ----
+  async function openUpload() {
+    const tab = view, slot = h('div', { class: 'stack' }), lib = h('div', { class: 'lib' });
+    openSheet('문서와 그림', slot, lib);
+    sheet.classList.add('sheet--wide');
+    const add = doc => addDoc(doc, tab);
+    fillLibrary(lib, add);
+    try { const { mountMaterialUpload } = await import('./material-upload.js'); if (slot.isConnected) closeUpload = mountMaterialUpload(slot, { lid, api, onDone: add }); }
+    catch (e) { slot.replaceChildren(h('p', { class: 'muted' }, errText(e))); }
+  }
+  // 올리거나 가져온 문서를 과목 끝에 넣는다. 수업에 아직 아무것도 안 띄웠으면 첫 쪽을 바로 띄운다
+  async function addDoc(asset, tab) {
     try {
       names.set(asset.assetId, asset.name);
-      const before = plan.items.length;
-      const p = await editPlan({ op: 'add_pages', assetId: asset.assetId, pages: Array.from({ length: asset.pages }, (_, i) => i + 1) });
-      if (!asset.left) closePanel();   // 고른 파일이 더 있으면 이어서 올린다
-      if (!lesson?.step && p.items[before]) await api.step(lid, p.items[before].id, lesson?.stepVer || 0);
-      toast(docs().size > 1 ? '문서를 넣었어요. 위의 문서 이름을 누르면 바로 넘어가요.' : '문서를 넣었어요. 「다음」으로 넘기세요.');
+      const { plan: p } = await edit({ op: 'add_pages', assetId: asset.assetId, pages: Array.from({ length: asset.pages }, (_, i) => i + 1), tab });
+      if (!asset.left) closeSheet();
+      if (!lesson?.step) await show(p.items.find(x => x.assetId === asset.assetId)?.id);
+      else toast('수업 내용에 넣었어요.');
     } catch (e) { toast(errText(e)); }
   }
-  // 지난 수업 문서 가져오기(30일 안, 내 모든 반)
-  async function fillLibrary(box) {
-    let list = [];
-    try { list = (await api.library(lid)).docs || []; } catch { return; }   // 못 받아도 새로 올리기는 된다
-    if (!list.length || !box.isConnected) return;
-    box.replaceChildren(h('h3', {}, '지난 수업에서 가져오기'), h('div', { class: 'lib-list' }, list.map(d => {
-      const b = h('button', { class: 'doc-tab', type: 'button' }, h('span', { class: 'doc-name' }, d.name), h('span', { class: 'doc-count' }, `${d.pages}쪽, ${d.room}`));
-      b.addEventListener('click', async () => {
-        box.querySelectorAll('button').forEach(x => { x.disabled = true; });
-        toast('문서를 가져오는 중이에요.');
-        try { await addDoc({ ...(await api.copyAsset(lid, d.lid, d.assetId)), left: 0 }); }
-        catch (e) { toast(errText(e)); box.querySelectorAll('button').forEach(x => { x.disabled = false; }); }
-      });
-      return b;
-    })));
+  async function fillLibrary(box, add) {   // 지난 수업 문서(30일 안, 내 모든 반)
+    let docs = [];
+    try { docs = (await api.library(lid)).docs || []; } catch { return; }
+    if (!docs.length || !box.isConnected) return;
+    const lock = on => box.querySelectorAll('button').forEach(b => { b.disabled = on; });
+    box.replaceChildren(h('h3', {}, '지난 수업에서 가져오기'), h('div', { class: 'chips' }, docs.map(d => h('button', { class: 'btn-plain lib-doc', type: 'button', title: `${d.name} (${d.room})`, onclick: async () => {
+      lock(true); toast('가져오는 중이에요.');
+      try { await add({ ...(await api.copyAsset(lid, d.lid, d.assetId)), left: 0 }); } catch (e) { toast(errText(e)); lock(false); }
+    } }, `${d.name} (${d.pages}쪽)`))));
   }
 
-  // ---- 자료 올리기(A 줄의 material-upload.js) ----
-  async function openUploadPanel() {
-    const slot = h('div', { class: 'stack' }, h('p', { class: 'muted' }, '불러오는 중…'));
-    const lib = h('div', { class: 'lib' });
-    openPanel('upload', '문서 넣기',
-      h('p', { class: 'small muted' }, 'PDF, 사진, PPT, 한/글 파일을 고르면 선생님 컴퓨터에서 쪽 그림으로 바꿔 올려요. 원본 파일은 올리지 않아요. 학생 이름이나 얼굴이 보이는 쪽은 빼거나 가려 주세요.'),
-      slot, lib);
-    fillLibrary(lib);
-    let mod = null;
-    try { mod = await import('./material-upload.js'); } catch { /* 아직 없음 */ }
-    const mount = mod && mod.mountMaterialUpload;
-    if (typeof mount !== 'function') { slot.replaceChildren(h('p', { class: 'muted' }, '자료 올리기는 아직 준비 중이에요.')); return; }
-    slot.replaceChildren();
-    try {
-      closeUpload = mount(slot, {
-        lid, api,
-        onDone: addDoc
-      });
-    } catch (e) { slot.replaceChildren(h('p', { class: 'muted' }, errText(e))); }
-  }
-
-  // ---- 수업 순서: 쪽 미리보기 목록, 질문 끼워 넣기, 옮기기, 빼기 ----
-  const thumbs = new Map();   // pageNo → 미리보기 주소(blob)
-  function openPlanPanel() { openPanel('plan', '수업 순서', h('div', { class: 'plan-docs row' }), h('div', { class: 'plan-list' })); renderPlan(); }
-  function renderPlan() {
-    const list = panel.querySelector('.plan-list');
-    if (!list) return;
-    if (!plan.items.length) { list.replaceChildren(h('p', { class: 'muted' }, '아직 자료가 없어요. 먼저 「문서 넣기」를 해 주세요.')); return; }
-    const cur = lesson?.step?.id;
-    panel.querySelector('.plan-docs')?.replaceChildren(...[...docs()].map(([id, ps]) => h('button', { class: 'btn-plain', type: 'button', onclick: () => {
-      if (window.confirm(`「${docName(id)}」 ${ps.length}쪽을 모두 뺄까요?`)) edit({ op: 'remove_asset', assetId: id });
-    } }, `「${docName(id)}」 통째로 빼기`)));
-    list.replaceChildren(h('ol', { class: 'plan-items' }, plan.items.map((it, i) => {
-      const pic = h('div', { class: 'plan-thumb', 'aria-hidden': 'true' }, it.kind === 'question' ? '?' : '');
-      if (it.kind === 'page') loadThumb(it.pageNo, pic);
-      const label = it.kind === 'question' ? `질문${qtext.has(it.qid) ? ': ' + qtext.get(it.qid) : ''}` : pageLabel(it);
-      return h('li', { class: 'plan-item' + (it.id === cur ? ' plan-item--now' : '') },
-        pic,
-        h('span', { class: 'plan-label' }, label, it.id === cur ? h('span', { class: 'live-tag' }, '지금') : ''),
-        h('span', { class: 'plan-actions' },
-          h('button', { class: 'btn-plain', type: 'button', disabled: i === 0, 'aria-label': `${label} 위로`, onclick: () => edit({ op: 'move', id: it.id, to: i - 1 }) }, '▲'),
-          h('button', { class: 'btn-plain', type: 'button', disabled: i === plan.items.length - 1, 'aria-label': `${label} 아래로`, onclick: () => edit({ op: 'move', id: it.id, to: i + 1 }) }, '▼'),
-          h('button', { class: 'btn-plain', type: 'button', onclick: () => questionForm(it.id) }, '뒤에 질문'),
-          h('button', { class: 'btn-plain', type: 'button', onclick: () => go2(it.id) }, '여기로'),
-          h('button', { class: 'btn-warn', type: 'button', disabled: it.id === cur, 'aria-label': `${label} 빼기`, onclick: () => { if (window.confirm(`${label}을(를) 순서에서 뺄까요?`)) edit({ op: 'remove', id: it.id }); } }, '빼기')));
-    })));
-  }
-  async function loadThumb(pageNo, el) {
-    if (thumbs.has(pageNo)) { el.replaceChildren(h('img', { src: thumbs.get(pageNo), alt: '' })); return; }
-    try { const url = await api.pageImage(lid, pageNo, { thumb: true }); thumbs.set(pageNo, url); el.replaceChildren(h('img', { src: url, alt: '' })); } catch { /* 숫자만 둔다 */ }
-  }
-  async function edit(op) { try { await editPlan(op); } catch (e) { toast(errText(e)); } }
-  async function go2(id) { try { await api.step(lid, id, lesson?.stepVer || 0); renderPlan(); } catch (e) { toast(errText(e)); } }
-
-  // ---- 질문 넣기: 양식은 teacher-question.js, 순서에 넣고 띄우는 일은 여기 ----
-  function questionForm(afterId, { now = false } = {}) {
-    const slot = h('div');
-    openPanel('question', now ? '지금 질문하기' : '질문 끼워 넣기', slot);
-    question.form(slot, { now, onMade: async ({ qid, text }) => {
+  // ---- 질문 ----
+  function questionForm({ now: live = false, after = '' } = {}) {
+    const slot = h('div'), tab = live ? liveTab() || view : view;
+    openSheet(live ? '지금 질문' : '질문 추가', slot);
+    question.form(slot, { now: live, onMade: async ({ qid, text }) => {
       qtext.set(qid, text);
-      const ai = plan.items.findIndex(x => x.id === afterId);
-      const p = await editPlan({ op: 'add_question', qid, ...(ai >= 0 ? { at: ai + 1 } : {}) });
-      if (!now) { toast('질문을 넣었어요.'); openPlanPanel(); return; }
-      closePanel();
-      await api.step(lid, p.items.find(x => x.qid === qid).id, lesson?.stepVer || 0);
+      const { plan: p } = await edit({ op: 'add_question', qid, tab, ...(after ? { after } : {}) });
+      closeSheet();
+      if (live) await show(p.items.find(x => x.qid === qid)?.id); else toast('수업 내용에 넣었어요.');
     } });
   }
-  function openQuickQuestion() { questionForm(lesson?.step?.id || (plan.items.at(-1)?.id ?? ''), { now: true }); }
+
+  // ---- 누르기 ----
+  const on = (el, type, fn) => el.addEventListener(type, fn, { signal: gone.signal });
+  on(prev, 'click', () => go(-1)); on(next, 'click', () => go(1)); on(addBtn, 'click', addMenu);
+  on(ask, 'click', () => questionForm({ now: true, after: lesson?.step?.id || '' }));
+  on(showList, 'click', () => { const v = host.classList.toggle('show-contents'); showList.setAttribute('aria-pressed', String(v)); });
+  // 크게 보기: TV 에는 자료만. 좌석표(별명)와 목록은 숨긴다
+  const setBig = v => document.body.classList.toggle('big-view', v);
+  on(big, 'click', async () => { setBig(true); try { await document.documentElement.requestFullscreen?.(); } catch { /* 전체 화면이 안 되어도 크게는 보인다 */ } });
+  on(small, 'click', () => { setBig(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); });
+  on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) setBig(false); });
+  // 화살표와 PageUp, PageDown(발표 리모컨). 글을 적는 중이거나 창이 열려 있으면 건드리지 않는다
+  on(document, 'keydown', e => {
+    if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (e.target.closest?.('input, textarea, select, [contenteditable], dialog') || document.querySelector('dialog[open]')) return;
+    const d = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    if (!(d > 0 ? next : prev).disabled) go(d);
+  });
+
+  (async () => {
+    try {
+      const off = await api.watchDoc(`class_lessons/${lid}`, l => {
+        if (!l || dead) return;
+        const before = liveTab();
+        lesson = l;
+        if (liveTab() && liveTab() !== before && (!view || view === before)) view = liveTab();   // 다른 창에서 과목을 바꾼 경우에도 따라간다
+        draw(); question.update(l);
+      }, () => {});
+      if (dead) off?.(); else offs.push(off);
+    } catch { /* 수업 화면이 따로 알린다 */ }
+    await loadPlan();
+  })();
 
   return {
     destroy() {
-      document.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFull); setBig(false);
+      if (dead) return;
+      dead = true; gone.abort(); seen.disconnect(); question.destroy(); closeSheet(); setBig(false);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      question.destroy(); try { closeUpload?.(); } catch { /* 이미 정리됨 */ }
       for (const off of offs) try { off?.(); } catch { /* 무시 */ }
-      for (const u of thumbs.values()) try { URL.revokeObjectURL(u); } catch { /* 무시 */ }
-      bar.remove(); tabs.remove(); strip.remove(); qbox.remove(); panel.remove();
+      for (const u of thumbs.values()) Promise.resolve(u).then(x => URL.revokeObjectURL(x)).catch(() => {});
     }
   };
 }

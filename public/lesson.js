@@ -355,7 +355,8 @@ async function mountStudentBar(el, ctx) {
 export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
   const isT = role === 'teacher';
   const board = h('div', { class: 'board', 'aria-label': '판서' });
-  const side = isT ? h('aside', { class: 'side', 'aria-label': '좌석표' }) : null;
+  const seatsEl = isT ? h('div', { class: 'seats-box' }) : null;
+  const side = isT ? h('aside', { class: 'side', 'aria-label': '학생' }, seatsEl) : null;   // 위쪽에 runbar.js 가 질문 판을 넣는다
   const bar = h('div', { class: 'lesson-bar' });
   const sbar = isT ? null : h('div', { class: 'student-bar' });
   const overlay = h('div', { class: 'overlay', hidden: true }, h('div', { class: 'center' }, h('p', { class: 'big-note' }, '선생님을 봐 주세요'), h('p', { class: 'muted' }, '잠시 화면이 멈춰요.')));
@@ -367,6 +368,7 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
   };
 
   // ---- 위 막대 ----
+  const gone = new AbortController();   // 화면을 정리할 때 문서에 건 처리기도 함께 뗀다
   const status = h('span', { class: 'muted small' });
   if (isT) {
     const toggle = (label, key, sub) => {
@@ -390,16 +392,23 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
       if (!window.confirm('수업을 닫을까요? 닫으면 학생은 이 수업에 더 쓰거나 볼 수 없어요.')) return;
       try { await api.closeLesson(lid); toast('수업을 닫았어요.'); cleanup(); onExit?.(); } catch (e) { toast(errText(e)); }
     });
-    bar.append(h('strong', {}, room.name), status, h('span', { class: 'spacer' }),
-      toggle('모두 주목', 'attention'), toggle('판서 잠금', 'locks', 'draw'), mode, close);
+    // 자주 쓰는 것만 밖에: 과목 탭(runbar.js 가 채움), 모두 주목. 나머지는 더 보기
+    const more = h('details', { class: 'more' }, h('summary', { class: 'btn-plain' }, '더 보기'),
+      h('div', { class: 'more-box' }, toggle('판서 잠금', 'locks', 'draw'), mode, h('div', { class: 'more-slot' }), status, close));
+    more.addEventListener('click', e => { if (e.target.closest('.more-box button')) more.open = false; });
+    document.addEventListener('click', e => { if (more.open && !more.contains(e.target)) more.open = false; }, { signal: gone.signal });
+    bar.append(h('strong', { class: 'room-name' }, room.name), h('div', { class: 'tabs-slot' }), toggle('모두 주목', 'attention'), more);
   } else {
     const leave = h('button', { class: 'btn-plain', type: 'button' }, '나가기');
     leave.addEventListener('click', () => { if (window.confirm('나갈까요? 다시 들어오려면 코드를 넣어야 해요.')) { cleanup(); onExit?.(); } });
-    bar.append(h('strong', {}, `${no}번`), status, h('span', { class: 'spacer' }), leave);
+    bar.append(h('strong', {}, `${no}번`), h('span', { class: 'spacer' }), leave);
 
   }
 
-  const body = h('div', { class: 'lesson-body' + (isT ? '' : ' student') }, board, isT ? side : sbar);
+  // 선생님: 왼쪽 수업 내용(runbar.js 가 채움), 가운데 자료, 오른쪽 좌석표
+  const body = isT
+    ? h('div', { class: 'lesson-body teach' }, h('aside', { class: 'contents', 'aria-label': '수업 내용' }), h('div', { class: 'lesson-center' }, board), side)
+    : h('div', { class: 'lesson-body student' }, board, sbar);
   show(h('div', { class: 'lesson' }, bar, body, overlay), { wide: true, kid: !isT });
   topRight();
 
@@ -430,7 +439,7 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
       if (done) f?.(); else off = f;
     } catch (e) { toast(errText(e)); }
     await add(board, mountBoard, '판서');
-    if (isT) await add(side, mountSeats, '좌석표');
+    if (isT) await add(seatsEl, mountSeats, '좌석표');
     else await add(sbar, mountStudentBar, '손들기');
   })();
 
@@ -441,6 +450,7 @@ export function mountLesson({ role, room, lid, no, sid, api, onExit }) {
     onExit?.(denied ? 'denied' : 'ended');
   }
   function cleanup() {
+    gone.abort();
     if (done) return; done = true;
     try { off?.(); } catch { /* 무시 */ }
     for (const p of parts) try { p?.destroy?.(); } catch { /* 무시 */ }
