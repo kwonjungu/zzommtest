@@ -133,3 +133,71 @@ test('지난 수업 문서: 내 것만 목록에 나오고 사본을 만든다. 
     s.fb.docs.set(`class_lessons/${lid}/assets/meta`, { pages: 199 });
     assert.strictEqual((await s.call('POST', `/lessons/${lid}/assets/copy`, { body: { fromLid: old, assetId: aid } })).status, 409);
 }));
+
+test('L12 쪽 하나가 실패하면 진행 중 복사가 끝날 때까지 기다리고 뒤쪽 복사는 시작하지 않는다', async () => {
+    let release, settled = false;
+    const gate = new Promise(resolve => { release = resolve; });
+    const calls = [];
+    const st = { copy: async (from, to) => {
+        calls.push([from, to]);
+        if (from === 'old/p1.webp') throw Object.assign(new Error('원본이 사라졌어요'), { code: 'not_found', status: 404 });
+        await gate;
+        return true;
+    } };
+    const copying = M.copyPages(st, 9, (n, thumb) => `old/${thumb ? 't' : 'p'}${n}.webp`, (n, thumb) => `new/${thumb ? 't' : 'p'}${n}.webp`)
+        .finally(() => { settled = true; });
+    const failed = assert.rejects(copying, e => e.code === 'not_found');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.strictEqual(calls.length, 16, '실패 전에 시작한 worker만 진행 중이어야 한다');
+    assert.strictEqual(settled, false, '진행 중인 복사가 끝나기 전에는 거절을 돌려주지 않는다');
+    release();
+    await failed;
+    assert.strictEqual(calls.length, 16, '실패가 알려진 뒤에는 대기 중인 쪽 복사를 더 시작하지 않는다');
+});
+
+test('L13 업로드를 취소하면 쪽 할당량과 이미 올린 그림을 돌려주고 두 번 정리해도 음수가 안 된다', run(async s => {
+    const aid = await s.asset(3);
+    const prefix = `class/${RID}/${s.lid}/${aid}/`;
+    await s.call('PUT', `/lessons/${s.lid}/assets/${aid}/pages/1`, { img: webp(100, 100) });
+    await s.call('PUT', `/lessons/${s.lid}/assets/${aid}/pages/1?thumb=1`, { img: webp(32, 32) });
+    assert.strictEqual(s.fb.docs.get(`class_lessons/${s.lid}/assets/meta`).pages, 3);
+    const cancelled = await s.call('DELETE', `/lessons/${s.lid}/assets/${aid}`);
+    assert.strictEqual(cancelled.status, 200);
+    assert.strictEqual(cancelled.body.releasedPages, 3);
+    assert.strictEqual(s.fb.docs.get(`class_lessons/${s.lid}/assets/meta`).pages, 0);
+    assert.strictEqual(s.fb.docs.get(`class_lessons/${s.lid}/assets/${aid}`).status, 'aborted');
+    assert.strictEqual([...s.storage.objects.keys()].some(path => path.startsWith(prefix)), false);
+    const again = await s.call('DELETE', `/lessons/${s.lid}/assets/${aid}`);
+    assert.strictEqual(again.status, 200);
+    assert.strictEqual(again.body.releasedPages, 0);
+    assert.strictEqual(s.fb.docs.get(`class_lessons/${s.lid}/assets/meta`).pages, 0);
+    const ready = await s.asset(200);
+    assert.ok(ready, '반환된 쪽 할당량을 다시 쓸 수 있다');
+    const readyPath = `class_lessons/${s.lid}/assets/${ready}`;
+    s.fb.docs.set(readyPath, { ...s.fb.docs.get(readyPath), status: 'ready' });
+    assert.strictEqual((await s.call('DELETE', `/lessons/${s.lid}/assets/${ready}`)).status, 409);
+    assert.strictEqual(s.fb.docs.get(`class_lessons/${s.lid}/assets/meta`).pages, 200, '완성 자료의 쪽 수는 돌려주지 않는다');
+    assert.strictEqual((await s.call('DELETE', `/lessons/${s.lid}/assets/${aid}`, { teacher: 'u9' })).status, 403);
+}));
+
+test('L13 업로드 실패 안내는 이미 완료한 쪽을 빼고 남은 쪽 수를 보여 준다', async () => {
+    const { remainingPageCount } = await import('../public/material-upload.js');
+    assert.strictEqual(remainingPageCount(8, 3), 5);
+    assert.strictEqual(remainingPageCount(3, 3), 0);
+    assert.strictEqual(remainingPageCount(3, 8), 0);
+});
+
+test('L13 저장소 정리 중 끊기면 quota는 아직 잡고 abort 재시도로 정리한다', run(async s => {
+    const aid = await s.asset(2), path = `class_lessons/${s.lid}/assets/${aid}`;
+    const originalRemove = s.storage.removePrefix.bind(s.storage);
+    s.storage.removePrefix = async () => { throw Object.assign(new Error('저장소 연결 실패'), { status: 503 }); };
+    const failed = await s.call('DELETE', `/lessons/${s.lid}/assets/${aid}`);
+    assert.strictEqual(failed.status, 503);
+    assert.strictEqual(s.fb.docs.get(path).status, 'aborting');
+    assert.strictEqual(s.fb.docs.get(`class_lessons/${s.lid}/assets/meta`).pages, 2);
+    s.storage.removePrefix = originalRemove;
+    const retried = await s.call('DELETE', `/lessons/${s.lid}/assets/${aid}`);
+    assert.strictEqual(retried.status, 200);
+    assert.strictEqual(retried.body.releasedPages, 2);
+    assert.strictEqual(s.fb.docs.get(`class_lessons/${s.lid}/assets/meta`).pages, 0);
+}));

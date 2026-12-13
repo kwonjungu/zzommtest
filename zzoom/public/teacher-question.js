@@ -25,13 +25,50 @@ export function recentQuestionDrafts(drafts, limit = RECENT_MAX) {
     .map(d => ({ qid: d.qid, kind: d.kind, question: d.question, options: Array.isArray(d.options) ? [...d.options] : [] }));
 }
 
+// 문서 한 번만 기다리는 구독. 화면이 먼저 닫혀도 늦게 도착한 구독 핸들을 바로 끊는다.
+export function watchLessonOnce(api, lid) {
+  let off = null, settled = false, rejectPending;
+  const promise = new Promise((resolve, reject) => {
+    rejectPending = reject;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      try { off?.(); } catch { /* 이미 정리됨 */ }
+      fn(value);
+    };
+    let pending;
+    try {
+      pending = api.watchDoc(`class_lessons/${lid}`, value => {
+        if (value) finish(resolve, value);
+      }, error => finish(reject, error || new Error('수업 진행을 확인하지 못했어요.')));
+    } catch (e) { finish(reject, e); return; }
+    Promise.resolve(pending).then(stop => {
+      off = stop;
+      if (settled) { try { stop?.(); } catch { /* 이미 정리됨 */ } }
+    }, e => finish(reject, e));
+  });
+  return {
+    promise,
+    cancel() {
+      if (settled) return;
+      settled = true;
+      try { off?.(); } catch { /* 이미 정리됨 */ }
+      const error = new Error('수업 화면이 닫혔어요.');
+      error.code = 'cancelled';
+      rejectPending(error);
+    }
+  };
+}
+
 export function mountTeacherQuestion(qbox, { lid, api, onPlan = () => {} }) {
   // ---- 지금 질문: 답 모으기, 마감, 결과 공개(교사만 보는 판) ----
   let qpid = '', qoff = null, qtimer = null, poll = null, tally = null, ui = null, lessonNow = null;
+  let lessonRead = null;
   const picked = new Set();   // 짧은 답에서 공개할 것
   // 답을 낸 번호를 좌석표(lesson.js)에 알린다
   const tell = nos => window.dispatchEvent(new CustomEvent('class:answered', { detail: nos || [] }));
   function stopQuestion() {
+    lessonRead?.cancel(); lessonRead = null;
     tell([]);
     clearInterval(qtimer); qtimer = null;
     try { qoff?.(); } catch { /* 무시 */ }
@@ -55,16 +92,9 @@ export function mountTeacherQuestion(qbox, { lid, api, onPlan = () => {} }) {
     try { const t = await api.pollTally(lid, pid); if (pid === qpid) { tally = t; drawQuestion(); tell(t.nos); } } catch { /* 다음 번에 다시 */ }
   }
   function readLesson() {
-    return new Promise((resolve, reject) => {
-      let off = null, settled = false;
-      api.watchDoc(`class_lessons/${lid}`, value => {
-        if (settled || !value) return;
-        settled = true; resolve(value); off?.();
-      }, error => {
-        if (settled) return;
-        settled = true; reject(error || new Error('수업 진행을 확인하지 못했어요.'));
-      }).then(stop => { off = stop; if (settled) stop?.(); }, reject);
-    });
+    const request = watchLessonOnce(api, lid);
+    lessonRead = request;
+    return request.promise.finally(() => { if (lessonRead === request) lessonRead = null; });
   }
   async function repeatQuestion() {
     const old = poll;
@@ -94,7 +124,7 @@ export function mountTeacherQuestion(qbox, { lid, api, onPlan = () => {} }) {
     const pid = qpid;
     const act = (btn, fn, msg) => btn.addEventListener('click', async () => {
       btn.disabled = true;
-      try { await fn(); toast(msg); } catch (e) { toast(errText(e)); }
+      try { await fn(); toast(msg); } catch (e) { if (e.code !== 'cancelled') toast(errText(e)); }
       btn.disabled = false;
     });
     const u = {

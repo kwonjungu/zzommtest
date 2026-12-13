@@ -42,6 +42,7 @@
 /* '선생님이 질문했어요'는 화면 읽기 프로그램에만 들린다(문제가 곧 제목) */
 .question-box > .big-note { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .question-box .poll-q { font-size: var(--fs-h2); overflow-wrap: anywhere; }
+.question-box .poll-q:focus { outline: 3px solid var(--blue); outline-offset: 4px; border-radius: var(--r-sm); }
 .question-box .poll-choices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--sp-3); }
 .question-box .poll-choice { min-height: 64px; font-size: 22px; justify-content: flex-start; overflow-wrap: anywhere; border-color: var(--blue); }
 .question-box .poll-choices--ox { grid-template-columns: 1fr 1fr; }

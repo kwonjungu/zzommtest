@@ -101,6 +101,48 @@ test('구독이 끊기면 짝 구독도 닫고 한 번만 다시 연다. 그사�
     w.close(); assert.strictEqual(jobs.size, 0); assert.deepStrictEqual(api.live(), []);
 });
 
+test('재접속 실패가 이어지면 대기 간격을 늘리고 최대 30초로 멈춘다', async () => {
+    const { createWatcher } = await load();
+    const timers = new Map(); let id = 0;
+    const clock = {
+        setT: (fn, ms) => { const key = ++id; timers.set(key, { fn, ms }); return key; },
+        clearT: key => timers.delete(key)
+    };
+    const api = fakeApi(), w = createWatcher({ api, lid: 'L', ...clock });
+    w.want(1, ['a']); await settle();
+    const delays = [];
+    for (const expected of [5000, 10000, 20000, 30000, 30000]) {
+        api.at('class_lessons/L/mine/a/strokes').deny(new Error('offline'));
+        assert.strictEqual(timers.size, 1, '짝 구독이 연속 실패해도 재시도 하나만 둔다');
+        const [[key, timer]] = timers;
+        delays.push(timer.ms);
+        assert.strictEqual(timer.ms, expected);
+        timers.delete(key); timer.fn(); await settle();
+    }
+    assert.deepStrictEqual(delays, [5000, 10000, 20000, 30000, 30000]);
+    w.close(); assert.strictEqual(timers.size, 0); assert.deepStrictEqual(api.live(), []);
+});
+
+test('화면이 숨겨져 있으면 실패한 구독을 다시 열지 않고 돌아올 때 한 번만 연다', async () => {
+    const { createWatcher } = await load();
+    const timers = new Map(); let id = 0, visible = true;
+    const clock = {
+        setT: (fn, ms) => { const key = ++id; timers.set(key, { fn, ms }); return key; },
+        clearT: key => timers.delete(key)
+    };
+    const api = fakeApi(), w = createWatcher({ api, lid: 'L', isVisible: () => visible, ...clock });
+    w.want(1, ['a']); await settle();
+    api.at('class_lessons/L/mine/a/strokes').deny(new Error('offline'));
+    const [[key, timer]] = timers;
+    timers.delete(key); visible = false; timer.fn(); await settle();
+    assert.strictEqual(api.subs.length, 2, '숨겨진 화면에서는 새 구독을 열지 않는다');
+    assert.deepStrictEqual(api.live(), []);
+    visible = true; w.resume(); await settle();
+    assert.strictEqual(api.subs.length, 4, '화면으로 돌아올 때 묶음마다 한 번만 다시 연다');
+    assert.strictEqual(api.live().length, 2);
+    w.close(); assert.deepStrictEqual(api.live(), []);
+});
+
 test('손든 학생 먼저: 손든 차례, 그다음 번호 차례', async () => {
     const { orderSeats } = await load();
     const s = [{ no: 1, hand: 0 }, { no: 2, hand: 2 }, { no: 3, hand: 0 }, { no: 4, hand: 1 }];

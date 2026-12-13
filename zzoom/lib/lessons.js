@@ -141,7 +141,11 @@ function createRouter({ fb, redis, auth, storage, now = Date.now }) {
     // 반 주인 교사가 최근 30일 동안 끝낸 수업만 돌아본다. 학생별 답과 개인정보는 목록에 싣지 않는다.
     router.get('/rooms/:rid/lessons/recent', auth.teacher(), auth.ownRoom(), wrap(async (req, res) => {
         const cutoff = now() - 30 * 86400000;
-        const listed = await fb.query('class_lessons', { where: [['rid', '==', req.params.rid]], limit: 200 });
+        // 한 반의 문서만 단일 같음 질의로 읽는다. 임의 상한을 먼저 자르면 오래된 수업 뒤의 최신 수업을 놓칠 수 있다.
+        const listed = await fb.query('class_lessons', {
+            where: [['rid', '==', req.params.rid]],
+            select: ['status', 'closedAt', 'openedAt', 'page']
+        });
         const rows = (listed || []).filter(x => x.data?.status === 'ended' && Number(x.data.closedAt || x.data.openedAt) >= cutoff)
             .sort((a, b) => Number(b.data.closedAt || b.data.openedAt) - Number(a.data.closedAt || a.data.openedAt))
             .slice(0, 10)

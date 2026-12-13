@@ -245,6 +245,24 @@ test('W06 지난 수업 목록은 반 주인에게 최근 30일의 끝난 수업
     } finally { s.close(); }
 });
 
+test('AUD02 지난 수업 목록은 오래된 수업이 200개를 넘어도 최근 수업을 놓치지 않는다', async () => {
+    const s = await setup();
+    try {
+        const now = s.clock.now();
+        for (let i = 0; i < 205; i++) {
+            const lid = `lold${String(i).padStart(9, '0')}`;
+            const closedAt = now - (40 + i) * 86400000;
+            await s.fb.set(`class_lessons/${lid}`, { rid: RID, status: 'ended', openedAt: closedAt - 60000, closedAt, page: 1 });
+        }
+        const recent = 'lrecent000001';
+        await s.fb.set(`class_lessons/${recent}`, { rid: RID, status: 'ended', openedAt: now - 60000, closedAt: now - 1000, page: 4 });
+        const list = await s.call('GET', `/rooms/${RID}/lessons/recent`, { teacher: 'u1' });
+        assert.strictEqual(list.status, 200);
+        assert.strictEqual(list.body.lessons[0]?.lid, recent);
+        assert.deepStrictEqual(s.fb.calls.lastSelect, ['status', 'closedAt', 'openedAt', 'page']);
+    } finally { s.close(); }
+});
+
 test('동의 판 번호가 맞지 않으면 교사 쓰기(열기, 상태, 닫기, 토큰)는 403 consent_required(감사 F6)', async () => {
     const s = await setup();
     try {

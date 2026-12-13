@@ -6,7 +6,7 @@ const EVERY = 8000;   // 열어 둔 동안만, 화면이 보일 때만(감사 F-
 const OX = ['O', 'X'];
 
 export function openActivity({ lid, seats, api, getPeople = () => ({}), getNicks = () => ({}) }) {
-  let data = null, timer = 0, dead = false, picked = '', shape = '', failed = false, reveal = false;   // reveal: 학생별 답을 보임(TV 에 비출 때를 생각해 처음엔 가림, 감사 B L4)
+  let data = null, timer = 0, dead = false, picked = '', shape = '', failed = false, reveal = false, identityReveal = false;   // 답과 학생 정보는 화면에 비출 때를 생각해 기본 가림
   const body = h('div', { class: 'act-body' }, h('p', { class: 'muted' }, '불러오는 중이에요.'));
   const sum = h('p', { class: 'act-sum', role: 'status' });
   const dlg = h('dialog', { class: 'sheet act' },
@@ -18,7 +18,7 @@ export function openActivity({ lid, seats, api, getPeople = () => ({}), getNicks
   const answer = (p, v) => v === undefined ? '' : v?.unsure === true ? '잘 모르겠어요' : p.kind === 'short' ? String(v) : (p.options || OX)[v] ?? '';
   function draw() {
     if (!data) return;
-    const key = JSON.stringify([data.polls, data.strokes, picked, getNicks(), Object.keys(getPeople())]);
+    const key = JSON.stringify([data.polls, data.strokes, picked, reveal, identityReveal, getNicks(), Object.keys(getPeople())]);
     if (key === shape) return;
     shape = key;
     const nicks = getNicks(), people = getPeople();
@@ -31,12 +31,13 @@ export function openActivity({ lid, seats, api, getPeople = () => ({}), getNicks
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '학생'),
         data.polls.map((p, i) => h('th', { scope: 'col' }, h('button', { class: 'act-q', type: 'button', 'aria-pressed': String(p.pid === picked), title: p.question, onclick: () => { picked = p.pid === picked ? '' : p.pid; draw(); } }, `질문 ${i + 1}`, p.status === 'open' ? h('span', { class: 'on-air' }, '지금') : ''))),
         h('th', { scope: 'col' }, '그린 횟수'))),
-      h('tbody', {}, nos.map(no => h('tr', {}, h('th', { scope: 'row' }, `${no}번 `, h('span', { class: 'act-nick' }, nicks[no] || '')),
+      h('tbody', {}, nos.map((no, i) => h('tr', {}, h('th', { scope: 'row' }, identityReveal ? `${no}번 ${nicks[no] || ''}` : `학생 ${i + 1}`),
         data.polls.map(p => { const a = answer(p, p.answers[no]); return h('td', { class: a ? '' : 'act-none' }, a || (p.status === 'open' ? '푸는 중' : '안 냄')); }),
         h('td', {}, data.strokes[no] ? String(data.strokes[no]) : h('span', { class: 'act-none' }, '0'))))));
     const show = h('button', { class: reveal ? 'btn-plain' : 'btn-primary', type: 'button', onclick: () => { reveal = !reveal; shape = ''; draw(); } }, reveal ? '학생별 답 가리기' : '학생별 답 보기');
+    const identity = h('button', { class: identityReveal ? 'btn-plain' : 'btn-primary', type: 'button', onclick: () => { identityReveal = !identityReveal; shape = ''; draw(); } }, identityReveal ? '번호와 별명 가리기' : '번호와 별명 보기');
     if (!reveal) table.querySelectorAll('tbody td').forEach(td => { td.textContent = td.classList.contains('act-none') ? '·' : '●'; });
-    body.replaceChildren(h('div', { class: 'row act-tools' }, show, reveal ? '' : h('span', { class: 'muted small' }, '● 낸 학생, · 아직 안 낸 학생. 교실 화면에 비출 때는 가린 채로 두세요.')),
+    body.replaceChildren(h('div', { class: 'row act-tools' }, show, identity, reveal || identityReveal ? '' : h('span', { class: 'muted small' }, '학생별 답과 번호, 별명은 기본으로 가려요.')),
       focus ? detail(focus) : '', h('div', { class: 'act-scroll' }, table));
   }
   function detail(p) {

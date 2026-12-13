@@ -331,6 +331,23 @@ with sync_playwright() as pw:
     codes = T.locator(".code-card .code").all_inner_texts()
     ok("반 만들기와 코드 카드")
     T.get_by_role("button", name=re.compile("인쇄했어요")).click()
+    waiting = b.new_page(viewport={"width": 390, "height": 844})
+    waiting.clock.install()
+    watch(waiting, "대기 학생")
+    waiting.goto(BASE + "/#code=" + codes[2].replace("-", ""))
+    waiting.get_by_label("별명").fill("기다림")
+    waiting.get_by_role("button", name="들어가기").click()
+    expect(
+        waiting.get_by_text("수업이 열리면 저절로 시작돼요. 40초 정도 걸릴 수 있어요.")
+    ).to_be_visible(timeout=10000)
+    waiting.clock.run_for(41000)
+    expect(
+        waiting.get_by_text(
+            "아직 수업이 열리지 않았어요. 화면을 열어 두면 자동으로 확인해요."
+        )
+    ).to_be_visible(timeout=3000)
+    ok("수업 대기 40초 안내가 바뀜")
+    waiting.close()
     T.get_by_role("button", name="수업 열기").click()
     open_docs = lambda: (
         T.locator(".add-content").click(),
@@ -396,6 +413,40 @@ with sync_playwright() as pw:
     lid = T.evaluate(
         "async () => (await (await fetch('/dev/read?coll=class_lessons')).json()).docs.filter(d => d.data.status === 'live').sort((a, b) => b.data.openedAt - a.data.openedAt)[0].id"
     )
+    quota_before = T.evaluate(
+        "async l => (await (await fetch('/dev/read?doc=' + encodeURIComponent(`class_lessons/${l}/assets/meta`))).json()).data.pages",
+        lid,
+    )
+    T.route(
+        "**/api/lessons/*/assets/*/pages/*",
+        lambda route: (
+            route.fulfill(status=503, json={"error": "test_failure"})
+            if route.request.method == "PUT"
+            else route.continue_()
+        ),
+    )
+    open_docs()
+    T.locator(".mu-file").set_input_files(pdf2)
+    expect(T.locator(".mu-page")).to_have_count(2, timeout=30000)
+    T.locator(".mu-footer input").check()
+    T.get_by_role("button", name=re.compile("수업에 올리기")).click()
+    expect(T.locator(".mu-status")).to_contain_text("남은 쪽 2쪽", timeout=15000)
+    expect(T.locator(".mu-status")).to_contain_text("2쪽 공간을 돌려받았어요.")
+    for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+        T.set_viewport_size({"width": width, "height": height})
+        T.screenshot(
+            path=f"/tmp/l13-upload-failed-{width}x{height}.png", full_page=True
+        )
+    T.set_viewport_size({"width": 1366, "height": 768})
+    aborted = T.evaluate(
+        """async l => { const a=(await(await fetch('/dev/read?coll='+encodeURIComponent(`class_lessons/${l}/assets`))).json()).docs; const m=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${l}/assets/meta`))).json()).data; return {a:a.find(x=>x.data.status==='aborted')?.data,meta:m}; }""",
+        lid,
+    )
+    assert aborted["a"] and aborted["a"]["pages"] == 2
+    assert aborted["meta"]["pages"] == quota_before
+    T.unroute("**/api/lessons/*/assets/*/pages/*")
+    T.locator(".sheet").get_by_role("button", name="닫기").click()
+    ok("실패한 업로드는 quota를 돌려주고 남은 쪽을 알림")
     count = lambda: T.evaluate(
         "async l => (await (await fetch('/dev/read?coll=class_lessons/' + l + '/strokes')).json()).docs.length",
         lid,
@@ -522,6 +573,12 @@ with sync_playwright() as pw:
     for i, s in enumerate(S):
         expect(s.locator(".poll-choice[data-i]")).to_have_count(3, timeout=8000)
         expect(s.locator(".poll-q")).to_be_focused()
+        focus_outline = s.locator(".poll-q").evaluate(
+            "e => ({style:getComputedStyle(e).outlineStyle,width:parseFloat(getComputedStyle(e).outlineWidth)})"
+        )
+        assert focus_outline["style"] != "none" and focus_outline["width"] >= 2, (
+            f"질문 제목 초점이 화면에도 보여야 해요: {focus_outline}"
+        )
         if i:
             shot(s, "학생2-질문")
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
@@ -539,6 +596,19 @@ with sync_playwright() as pw:
     expect(T.locator(".seat-done")).to_have_count(2)
     T.get_by_role("button", name="활동 결과").click()
     expect(T.locator(".act-table")).not_to_contain_text("사과")
+    expect(T.locator(".act-table")).not_to_contain_text("별빛")
+    expect(T.locator(".act-table")).not_to_contain_text("바다")
+    expect(T.locator(".act-table")).not_to_contain_text("1번")
+    expect(T.get_by_role("button", name="번호와 별명 보기")).to_be_visible()
+    for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+        T.set_viewport_size({"width": width, "height": height})
+        T.screenshot(path=f"/tmp/aud04-activity-{width}x{height}.png", full_page=True)
+    T.set_viewport_size({"width": 1366, "height": 768})
+    T.get_by_role("button", name="번호와 별명 보기").click()
+    expect(T.locator(".act-table")).to_contain_text("1번")
+    expect(T.locator(".act-table")).to_contain_text("별빛")
+    expect(T.locator(".act-table")).to_contain_text("바다")
+    T.get_by_role("button", name="번호와 별명 가리기").click()
     T.get_by_role("button", name="학생별 답 보기").click()
     expect(T.locator(".act-table")).to_contain_text("사과")
     expect(T.locator(".act-table")).to_contain_text("배")
@@ -566,6 +636,12 @@ with sync_playwright() as pw:
     )
     assert recent_before["source"]
     T.get_by_role("button", name="지금 질문", exact=True).click()
+    expect(T.locator(".qf-quick", has_text="오늘 얼마나 알았나요?")).to_contain_text(
+        "보기 고르기"
+    )
+    expect(T.locator(".qf-quick", has_text="알게 된 것 한 줄")).to_contain_text(
+        "한 줄 적기"
+    )
     recent_button = T.locator(".qf-recent-item", has_text="가장 좋아하는 과일은?")
     expect(recent_button).to_be_visible(timeout=8000)
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
@@ -573,37 +649,55 @@ with sync_playwright() as pw:
         T.screenshot(path=f"/tmp/l10-recent-{width}x{height}.png", full_page=True)
     T.set_viewport_size({"width": 1366, "height": 768})
     recent_button.click()
-    T.wait_for_function(
-        """async a => {
-          const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${a.lid}`))).json()).data;
-          const drafts=(await(await fetch('/dev/read?coll=class_lessons/'+a.lid+'/drafts')).json()).docs;
-          const fresh=drafts.find(x=>!a.draftIds.includes(x.id)&&x.data.question===a.source.question);
-          if (!fresh || lesson.step?.qid!==fresh.id || lesson.step?.pid!==lesson.asked?.[fresh.id]) return false;
-          const poll=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${a.lid}/polls/${lesson.step.pid}`))).json()).data;
-          return poll?.status==='open'&&poll.qid===fresh.id&&poll.question===a.source.question;
-        }""",
-        arg={"lid": lid, **recent_before},
-        timeout=10000,
-    )
+    repeated_cards = T.locator(".content-card", has_text="가장 좋아하는 과일은?")
+    expect(repeated_cards).to_have_count(2, timeout=10000)
+    expect(
+        T.locator(
+            '.content-main[aria-current="true"]', has_text="가장 좋아하는 과일은?"
+        )
+    ).to_be_visible()
     recent_after = T.evaluate(
-        """async lid => { const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}`))).json()).data; const draft=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}/drafts/${lesson.step.qid}`))).json()).data; const old=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}/polls/${lesson.asked[lesson.step.qid]}`))).json()).data; return {lesson,draft,poll:old}; }""",
+        """async lid => {
+          const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}`))).json()).data;
+          const draft=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}/drafts/${lesson.step.qid}`))).json()).data;
+          const poll=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}/polls/${lesson.step.pid}`))).json()).data;
+          return {lesson,draft,poll};
+        }""",
         lid,
     )
     assert recent_after["draft"]["question"] == recent_before["source"]["question"]
     assert recent_after["draft"].get("pid") == recent_after["lesson"]["step"]["pid"]
-    assert recent_after["lesson"]["step"]["qid"] not in recent_before["draftIds"]
-    assert recent_after["lesson"]["step"]["pid"] not in recent_before["pollIds"]
+    assert recent_after["lesson"]["step"]["qid"] not in recent_before["draftIds"], (
+        f"다시 쓴 질문은 새 qid여야 해요: before={recent_before}, step={recent_after['lesson']['step']}, asked={recent_after['lesson'].get('asked')}"
+    )
+    assert recent_after["lesson"]["step"]["pid"] not in recent_before["pollIds"], (
+        f"다시 쓴 질문은 새 pid여야 해요: pid={recent_after['lesson']['step']['pid']}, 이전 문항={recent_before['pollIds']}"
+    )
     assert (
         "answers" not in recent_after["draft"]
         and "answers" not in recent_after["poll"]
         and "result" not in recent_after["poll"]
     )
-    recent_tally = T.evaluate(
-        "async a => (await (await fetch('/api/lessons/' + encodeURIComponent(a.lid) + '/polls/' + encodeURIComponent(a.pid) + '/tally')).json())",
-        {"lid": lid, "pid": recent_after["lesson"]["step"]["pid"]},
+    recent_tallies = T.evaluate(
+        """async a => {
+          const api = await import('/api.js');
+          const [previous, fresh] = await Promise.all([
+            api.pollTally(a.lid, a.previousPid),
+            api.pollTally(a.lid, a.freshPid)
+          ]);
+          return {previous, fresh};
+        }""",
+        {
+            "lid": lid,
+            "previousPid": recent_before["source"]["pid"],
+            "freshPid": recent_after["lesson"]["step"]["pid"],
+        },
     )
-    assert recent_tally.get("total") == 0, (
-        f"다시 쓴 질문은 이전 회차 응답을 이어받지 않아야 해요: {recent_tally}"
+    assert recent_tallies["previous"].get("total") == 2, (
+        f"이전 회차 응답은 그대로 있어야 해요: {recent_tallies}"
+    )
+    assert recent_tallies["fresh"].get("total") == 0, (
+        f"새 회차는 빈 응답으로 시작해야 해요: {recent_tallies}"
     )
     ok("최근 출제 질문을 새 회차로 다시 씀")
     # 짧은 글
@@ -739,6 +833,15 @@ with sync_playwright() as pw:
     expect(T.get_by_role("heading", name="수업이 끝났어요")).to_be_visible()
     expect(T.locator(".lesson-summary-stats")).to_contain_text("질문 5개")
     assert "바다" not in T.locator(".lesson-summary").inner_text()
+    summary_data = T.evaluate(
+        "async lid => (await import('/api.js')).activitySummary(lid)", lid
+    )
+    assert summary_data["questionCount"] == 5
+    assert summary_data["totalResponses"] == 5
+    assert all(
+        "answers" not in poll and "pid" not in poll for poll in summary_data["polls"]
+    )
+    assert "strokes" not in summary_data
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
         T.set_viewport_size({"width": width, "height": height})
         T.screenshot(path=f"/tmp/l09-summary-{width}x{height}.png", full_page=True)

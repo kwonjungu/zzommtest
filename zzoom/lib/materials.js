@@ -66,13 +66,22 @@ async function copyPages(st, pages, from, to, missing = '지난 수업 자료가
     const jobs = [];
     for (let n = 1; n <= pages; n++) jobs.push([n, false], [n, true]);
     const thumbs = [];
+    let failure = null;
     const work = async () => {
-        for (let j = jobs.shift(); j; j = jobs.shift()) {
-            const ok = await st.copy(from(j[0], j[1]), to(j[0], j[1]));
-            if (j[1]) { if (ok) thumbs.push(j[0]); } else U.check(ok, 404, 'no_file', missing);
+        while (!failure) {
+            const j = jobs.shift();
+            if (!j) return;
+            try {
+                const ok = await st.copy(from(j[0], j[1]), to(j[0], j[1]));
+                if (j[1]) { if (ok) thumbs.push(j[0]); } else U.check(ok, 404, 'no_file', missing);
+            } catch (e) {
+                failure ||= e;
+                return;
+            }
         }
     };
     await Promise.all(Array.from({ length: 16 }, work));
+    if (failure) throw failure;
     return thumbs.sort((x, y) => x - y);
 }
 
@@ -213,6 +222,36 @@ function createRouter({ fb, redis, auth, storage, now = Date.now }) {
                 return { pages: a.pages };
             });
             res.json({ ok: true, ...out });
+        }));
+
+        // 올리기 실패 취소: 먼저 aborting 으로 막아 새 쪽 쓰기를 거절하고, 파일 정리 뒤 할당량을 한 번 돌려준다.
+        router.delete(`${base}/assets/:assetId`, ...guard(), wrap(async (req, res) => {
+            const box = await getBox(req), aid = assetId(req);
+            await box.writable();
+            await rate(req.teacher.uid, 'assetabort', 30, 60);
+            const startedAt = now();
+            const started = await fb.runTransaction(async tx => {
+                const asset = await tx.get(box.asset(aid));
+                U.check(asset, 404, 'not_found', '자료가 없습니다.');
+                if (asset.status === 'aborted') return { done: true, pages: 0 };
+                U.check(asset.status === 'uploading' || asset.status === 'aborting', 409, 'asset_done', '이미 올린 자료는 취소할 수 없어요.');
+                if (asset.status === 'uploading') tx.update(box.asset(aid), { status: 'aborting', abortStartedAt: startedAt });
+                return { done: false, pages: Number(asset.pages) || 0 };
+            });
+            if (started.done) return res.json({ ok: true, releasedPages: 0, already: true });
+            try { await getStore().removePrefix(box.dir(aid)); }
+            catch { U.fail(503, 'asset_cleanup_failed', '임시 자료를 정리하지 못했어요. 다시 시도해 주세요.'); }
+            const releasedPages = await fb.runTransaction(async tx => {
+                const asset = await tx.get(box.asset(aid));
+                if (!asset || asset.status === 'aborted') return 0;
+                U.check(asset.status === 'aborting', 409, 'asset_state', '자료 상태가 바뀌었어요. 다시 확인해 주세요.');
+                const meta = await tx.get(box.meta), used = Number(meta?.pages) || 0;
+                const pages = Number(asset.pages) || 0;
+                tx.set(box.meta, { pages: Math.max(0, used - pages), at: now() });
+                tx.update(box.asset(aid), { status: 'aborted', got: [], thumbs: [], abortedAt: now() });
+                return pages;
+            });
+            res.json({ ok: true, releasedPages });
         }));
 
         // 지난 수업 문서 목록: 내 반들의 최근 수업 12개에서. 같은 이름과 쪽 수는 가장 최근 것 하나만

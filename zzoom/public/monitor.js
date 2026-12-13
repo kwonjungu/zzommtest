@@ -11,12 +11,12 @@ import { drawPage } from './lesson.js';
 import { h, errText } from './ui.js';
 
 export const GROUP = 12;
-const RETRY_MS = 5000;
+const RETRY_BASE_MS = 5000, RETRY_MAX_MS = 30000, RETRY_MAX_STEP = 3;
 
 // ---- 구독 관리(DOM 없음, 시험 가능) ----
 // want(page, sids): 보일 학생만 남기고 나머지는 해제한다. 쪽이 바뀌면 모두 새로 연다.
 // 늦게 열린 구독은 바로 닫고, 해제한 구독에서 늦게 온 결과는 버린다(lesson.js 의 keep 과 같은 까닭).
-export function createWatcher({ api, lid, onChange = () => {}, setT = setTimeout, clearT = clearTimeout }) {
+export function createWatcher({ api, lid, onChange = () => {}, setT = setTimeout, clearT = clearTimeout, isVisible = () => typeof document === 'undefined' || !document.hidden }) {
   const live = new Map();   // sid → { offs, list, epoch, dead, failed, timer }
   let page = 0, closed = false;
   const stop = off => { try { off?.(); } catch { /* 무시 */ } };
@@ -26,8 +26,8 @@ export function createWatcher({ api, lid, onChange = () => {}, setT = setTimeout
     live.delete(sid); e.dead = true; clearT(e.timer);
     for (const off of e.offs.splice(0)) stop(off);
   }
-  function open(sid) {
-    const e = { offs: [], list: null, epoch: null, dead: false, failed: false, timer: 0 };
+  function open(sid, retries = 0) {
+    const e = { offs: [], list: null, epoch: null, dead: false, failed: false, timer: 0, retries, ready: new Set() };
     live.set(sid, e);
     const base = `class_lessons/${lid}/mine/${sid}`;
     // 실시간 구독은 오류가 나면 끝난다. 아직 보고 있는 칸이면 잠시 뒤 다시 연다
@@ -35,13 +35,25 @@ export function createWatcher({ api, lid, onChange = () => {}, setT = setTimeout
       if (e.dead || e.failed) return;
       e.failed = true;
       for (const off of e.offs.splice(0)) stop(off);
-      e.timer = setT(() => { if (!e.dead) { drop(sid); open(sid); } }, RETRY_MS);
+      const nextRetries = Math.min(RETRY_MAX_STEP, e.retries + 1);
+      const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** e.retries);
+      e.timer = setT(() => {
+        e.timer = 0;
+        if (e.dead) return;
+        if (!isVisible()) { e.pendingRetry = true; e.nextRetries = nextRetries; return; }
+        drop(sid); open(sid, nextRetries);
+      }, delay);
       onChange(sid);
     };
     const keep = off => { if (e.dead || e.failed) stop(off); else e.offs.push(off); };
-    const put = patch => { if (e.dead || e.failed) return; Object.assign(e, patch); onChange(sid); };
-    api.watchQuery(`${base}/strokes`, { where: [['page', '==', page]] }, docs => put({ list: docs }), fail).then(keep, fail);
-    api.watchDoc(`${base}/pages/p${page}`, d => put({ epoch: Number(d?.epoch) || 0 }), fail).then(keep, fail);
+    const put = (source, patch) => {
+      if (e.dead || e.failed) return;
+      Object.assign(e, patch); e.ready.add(source);
+      if (e.ready.size === 2) e.retries = 0;
+      onChange(sid);
+    };
+    api.watchQuery(`${base}/strokes`, { where: [['page', '==', page]] }, docs => put('strokes', { list: docs }), fail).then(keep, fail);
+    api.watchDoc(`${base}/pages/p${page}`, d => put('page', { epoch: Number(d?.epoch) || 0 }), fail).then(keep, fail);
   }
   return {
     want(p, sids) {
@@ -59,6 +71,12 @@ export function createWatcher({ api, lid, onChange = () => {}, setT = setTimeout
     },
     failed: sid => !!live.get(sid)?.failed,
     size: () => live.size,
+    resume() {
+      if (closed || !isVisible()) return;
+      for (const [sid, e] of [...live]) {
+        if (e.pendingRetry && !e.dead) { const retries = e.nextRetries; drop(sid); open(sid, retries); }
+      }
+    },
     close() { closed = true; for (const sid of [...live.keys()]) drop(sid); }
   };
 }
@@ -180,6 +198,8 @@ export function openMonitor({ lid, rid, seats = 0, api, getLesson, onLesson, onS
   const find = no => states.find(s => s.no === no);
   const sidOf = no => people[no]?.sid || '';
   const watcher = createWatcher({ api, lid, onChange: sid => { dirty.add(sid); later(); } });
+  const visibilityChanged = () => { if (!document.hidden) watcher.resume(); };
+  document.addEventListener('visibilitychange', visibilityChanged);
   let raf = 0;
   const later = () => { if (!raf && !closed) raf = requestAnimationFrame(() => { raf = 0; paintDirty(); }); };
 
@@ -295,6 +315,7 @@ export function openMonitor({ lid, rid, seats = 0, api, getLesson, onLesson, onS
     if (closed) return;
     closed = true;
     watcher.close();
+    document.removeEventListener('visibilitychange', visibilityChanged);
     for (const off of offs.splice(0)) try { off?.(); } catch { /* 무시 */ }
     clearInterval(tick); clearTimeout(noteTimer); clearTimeout(bgTimer); cancelAnimationFrame(raf); ro.disconnect();
     bg = null;

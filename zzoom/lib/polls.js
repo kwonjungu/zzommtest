@@ -316,6 +316,32 @@ function createRouter({ fb, redis, auth, now = Date.now, lessonGuard } = {}) {
         res.json({ ...tally(h, poll), nos });
     }));
 
+    // 교사: 지난 수업 요약용 합계만 돌려준다. 학생 번호, 별명, 개별 답은 응답에 넣지 않는다.
+    router.get('/lessons/:lid/activity-summary', auth.teacher(), wrap(async (req, res) => {
+        const { lid } = req.params;
+        const lesson = await ownLesson(req);
+        await rate(req.teacher.uid, 'activity', RATE.activityPerMin, 60);
+        const listed = await fb.list(`class_lessons/${lid}/polls`, { pageSize: LIMIT.perLesson });
+        const polls = (listed.docs || []).map(d => ({ pid: d.id, ...d.data }))
+            .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        const votes = await Promise.all(polls.map(p => redis.hgetall(voteKey(lid, p.pid))));
+        const details = polls.map((p, i) => ({
+            question: p.question,
+            responses: Object.keys(votes[i] || {}).filter(field => field.startsWith('v:')).length
+        }));
+        const strokeRows = Object.entries((await redis.hgetall(K.strokes(lid, 'person'))) || {});
+        const studentsDrew = new Set(strokeRows.flatMap(([field, value]) => {
+            const match = /\|n(\d+)(?:\.[0-9a-f]+)?$/.exec(field);
+            return match && Number(value) > 0 ? [match[1]] : [];
+        })).size;
+        res.json({
+            questionCount: details.length,
+            totalResponses: details.reduce((sum, poll) => sum + poll.responses, 0),
+            studentsDrew,
+            polls: details
+        });
+    }));
+
     // 교사: 활동 결과. 이 수업의 질문마다 학생 번호별 답과, 학생마다 그린 선 수. 선생님 화면에만 쓰고 Firestore 에 남기지 않는다
     router.get('/lessons/:lid/activity', auth.teacher(), wrap(async (req, res) => {
         const { lid } = req.params;

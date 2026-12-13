@@ -281,20 +281,20 @@ function lessonSummaryView(room, lid, onBack = roomsView) {
   (async () => {
     try {
       const [activity, history] = await Promise.all([
-        api.activity(lid), api.teacherCall('GET', `/rooms/${encodeURIComponent(room.rid)}/lessons/recent`)
+        api.activitySummary(lid), api.teacherCall('GET', `/rooms/${encodeURIComponent(room.rid)}/lessons/recent`)
       ]);
       const row = (history.lessons || []).find(x => x.lid === lid);
       const polls = activity.polls || [];
-      const responses = polls.reduce((n, p) => n + Object.keys(p.answers || {}).length, 0);
-      const studentsDrew = Object.values(activity.strokes || {}).filter(n => Number(n) > 0).length;
+      const responses = Number(activity.totalResponses) || 0;
+      const studentsDrew = Number(activity.studentsDrew) || 0;
       const detail = polls.length ? polls.map((p, i) => h('li', { class: 'lesson-summary-item' },
         h('h2', {}, `질문 ${i + 1}: ${p.question}`),
-        h('p', {}, `응답 ${Object.keys(p.answers || {}).length}명`))) : [h('p', { class: 'muted' }, '이번 수업에는 질문이 없었어요.')];
+        h('p', {}, `응답 ${p.responses}명`))) : [h('p', { class: 'muted' }, '이번 수업에는 질문이 없었어요.')];
       if (!body.isConnected) return;
       body.replaceChildren(
         h('p', { class: 'big-note' }, row?.closedAt ? `${kstText(row.closedAt)}에 마쳤어요.` : '수업을 마쳤어요.'),
         h('div', { class: 'lesson-summary-stats', role: 'group', 'aria-label': '수업 요약' },
-          h('p', {}, `질문 ${polls.length}개`), h('p', {}, `응답 ${responses}건`), h('p', {}, `그린 학생 ${studentsDrew}명`)),
+          h('p', {}, `질문 ${activity.questionCount || 0}개`), h('p', {}, `응답 ${responses}건`), h('p', {}, `그린 학생 ${studentsDrew}명`)),
         h('p', { class: 'muted small' }, '학생별 답과 별명은 이 요약에 표시하지 않아요.'),
         h('ol', { class: 'lesson-summary-list' }, ...detail),
         h('button', { class: 'btn-primary', type: 'button', onclick: () => pastLessonsView(room) }, '지난 수업 돌아보기'));

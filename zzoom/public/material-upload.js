@@ -22,6 +22,10 @@ export const QUALITIES = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.28];
 export const MAX_PAGES = 200;
 const ACCEPT = '.pdf,.hwp,.hwpx,.pptx,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,.heic,.heif';
 
+export function remainingPageCount(total, uploaded) {
+    return Math.max(0, (Number(total) || 0) - (Number(uploaded) || 0));
+}
+
 // ---------------- 순수 함수(Node 시험 대상) ----------------
 
 /** 긴 변을 longSide 이하로 줄인 크기. 키우지 않는다. 반올림 뒤에도 한도를 넘지 않게 자른다. */
@@ -365,23 +369,46 @@ export function mountMaterialUpload(el, { lid, api, onDone } = {}) {
         if (!list.length) return;
         if (list.length > MAX_PAGES) { say(`${MAX_PAGES}쪽까지만 올릴 수 있어요. 쪽을 빼 주세요.`); return; }
         busy = true; refreshButton(); setStep(3, true);
+        let assetId = '', pendingAbortId = state.abortAssetId || '', uploaded = 0, ready = false;
         try {
-            const { assetId } = await withRetry(() => api.createAsset(lid, { name: state.name.slice(0, 80), pages: list.length, kind: state.kind }));
+            if (pendingAbortId) {
+                await api.abortAsset(lid, pendingAbortId);
+                state.abortAssetId = '';
+                pendingAbortId = '';
+            }
+            ({ assetId } = await withRetry(() => api.createAsset(lid, { name: state.name.slice(0, 80), pages: list.length, kind: state.kind })));
+            state.abortAssetId = assetId;
             for (let k = 0; k < list.length; k++) {
                 if (gone) return;
                 const { n, src } = list[k];
                 say(`올리는 중이에요. ${k + 1}/${list.length}쪽`);
                 await withRetry(() => api.uploadPage(lid, assetId, n, state.pages[src - 1].blob, false));
                 await withRetry(() => api.uploadPage(lid, assetId, n, state.thumbs[src - 1], true));
+                uploaded++;
                 bar.value = (k + 1) / list.length;
             }
             await withRetry(() => api.finishAsset(lid, assetId));
+            ready = true;
+            state.abortAssetId = '';
             say(`${list.length}쪽을 수업에 올렸어요.`);
             const done = { assetId, pages: list.length, name: state.name };
             clearState();
             if (typeof onDone === 'function') await onDone({ ...done, left: queue.length });
         } catch (e) {
-            say(`올리지 못했어요. ${e && e.message ? e.message : ''} 「수업에 올리기」를 다시 눌러 주세요.`);
+            const remaining = remainingPageCount(list.length, uploaded);
+            let cleanup = '';
+            const abortId = assetId || pendingAbortId;
+            if (abortId && !ready && typeof api.abortAsset === 'function') {
+                try {
+                    const result = await api.abortAsset(lid, abortId);
+                    if (state) state.abortAssetId = '';
+                    cleanup = result.already ? '쪽 공간 정리가 끝났어요.' : `${result.releasedPages || 0}쪽 공간을 돌려받았어요.`;
+                } catch (abortError) {
+                    if (state) state.abortAssetId = abortId;
+                    cleanup = `공간 정리를 못 했어요. ${errText(abortError)}`;
+                }
+            } else if (ready) cleanup = '자료는 올라갔지만 수업에 넣지 못했어요. 반 목록에서 확인해 주세요.';
+            say(`올리지 못했어요. ${e && e.message ? e.message : ''} 남은 쪽 ${remaining}쪽. ${cleanup} 「수업에 올리기」를 다시 눌러 주세요.`);
         } finally {
             busy = false; setStep(state ? 2 : 1); refreshButton();
         }

@@ -103,6 +103,41 @@ test('W02: 잘 모르겠어요는 낸 답으로 세고, 교사 활동표에서�
     } finally { t.srv.close(); }
 });
 
+test('AUD01: 수업 요약 API는 교사에게 합계만 주고 번호별 답은 보내지 않는다', async () => {
+    const t = await setup();
+    try {
+        const pid = await mk(t, { kind: 'choice', question: '요약 질문', options: ['가', '나'] });
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 0 }, 3);
+        await t.student(`/lessons/${LID}/polls/${pid}/answer`, { choice: 1 }, 4);
+        const r = await t.teacher(`/lessons/${LID}/activity-summary`, null, 'GET');
+        assert.strictEqual(r.status, 200);
+        const summary = await r.json();
+        assert.deepStrictEqual(summary, {
+            questionCount: 1,
+            totalResponses: 2,
+            studentsDrew: 0,
+            polls: [{ question: '요약 질문', responses: 2 }]
+        });
+        assert.strictEqual((await t.student(`/lessons/${LID}/activity-summary`, null, 3, 'GET')).status, 401);
+        assert.strictEqual((await t.teacher(`/lessons/${LID}/activity-summary`, null, 'GET', 't2')).status, 403);
+    } finally { t.srv.close(); }
+});
+
+test('AUD03: 수업 단발 구독은 기다리는 중 취소돼도 구독 핸들을 받는 즉시 해제한다', async () => {
+    const { watchLessonOnce } = await import('../public/teacher-question.js');
+    let onValue, resolveSubscribe, unsubscribed = 0;
+    const api = { watchDoc: (path, on, onError) => {
+        onValue = on;
+        return new Promise(resolve => { resolveSubscribe = resolve; });
+    } };
+    const request = watchLessonOnce(api, 'labcdefghijkl');
+    const rejected = assert.rejects(request.promise, /닫혔어요/);
+    request.cancel();
+    resolveSubscribe(() => { unsubscribed++; });
+    await rejected;
+    assert.strictEqual(unsubscribed, 1);
+});
+
 test('공개하면 집계가 문서에 처음 적히고 마감된다, 공개 뒤 답은 거절', async () => {
     const t = await setup();
     try {

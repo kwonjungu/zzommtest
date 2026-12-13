@@ -242,6 +242,7 @@ const L = lid => isPrep(lid) ? `/rooms/${enc(lid.slice(PREP.length))}/prep` : `/
 export const createAsset = (lid, { name, pages, kind }) => tcall('POST', `${L(lid)}/assets`, { name, pages, kind });
 export const uploadPage = async (lid, assetId, n, blob, thumb) => requestBlob('PUT', `${L(lid)}/assets/${enc(assetId)}/pages/${n}${thumb ? '?thumb=1' : ''}`, { blob, headers: await teacherHeaders() });
 export const finishAsset = (lid, assetId) => tcall('POST', `${L(lid)}/assets/${enc(assetId)}/done`, {});
+export const abortAsset = (lid, assetId) => tcall('DELETE', `${L(lid)}/assets/${enc(assetId)}`);
 export const library = lid => tcall('GET', `${L(lid)}/library`);
 export const copyAsset = async (lid, fromLid, assetId) => request('POST', `${L(lid)}/assets/copy`, { body: { fromLid, assetId }, headers: await teacherHeaders(), timeout: 60000 });   // 쪽이 많으면 오래 걸린다
 export const planGet = lid => tcall('GET', `${L(lid)}/plan`);
@@ -250,6 +251,7 @@ export const step = (lid, stepId, baseVer) => tcall('POST', `${L(lid)}/step`, { 
 export const draft = (lid, { kind, text, options }) => tcall('POST', `${L(lid)}/drafts`, { op: 'create', kind, question: text, options });
 export const drafts = lid => tcall('GET', `${L(lid)}/drafts`);
 export const activity = lid => tcall('GET', `${L(lid)}/activity`);
+export const activitySummary = lid => tcall('GET', `${L(lid)}/activity-summary`);
 export const pollTally = (lid, pid) => tcall('GET', `${L(lid)}/polls/${enc(pid)}/tally`);
 export const pollClose = (lid, pid) => tcall('POST', `${L(lid)}/polls/${enc(pid)}/close`, {});
 export const pollReveal = (lid, pid, picks = []) => tcall('POST', `${L(lid)}/polls/${enc(pid)}/reveal`, { picks });
