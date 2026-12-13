@@ -306,3 +306,19 @@ test('q2 지침: 난이도 나누기, 학년별 읽기 수준, 자료에 없는 
     const items = r.items || r.out || r[0] || r;
     assert.deepStrictEqual(items.map(x => [x.level, x.everyday]), [['쉬움', false], ['도전', true], ['보통', false]]);
 });
+
+// 2026-12-13 운영: PDF 글을 다 뽑고도 doc.destroy 가 없어(pdf.js 6) 모든 PDF 가 실패했다. 가짜도 6 판 모양(문서에 destroy 없음)으로 만든다
+const fakePdfjs = (destroy, seen = {}) => ({ getDocument: o => { seen.opt = o; return {
+  promise: Promise.resolve({ numPages: 1, getPage: async () => ({ getTextContent: async () => ({ items: [{ str: '식물은 물과 햇빛과 공기가 있어야 잘 자랍니다. 잎은 햇빛을 받아 양분을 만들어요', hasEOL: true }] }), cleanup() {} }) }),
+  destroy: async () => { seen.closed = (seen.closed || 0) + 1; return destroy(); } }; } });
+test('PDF 글 뽑기: 문서에 destroy 가 없는 판에서도 글이 나오고, task 를 한 번 닫고, 한글 글자표를 넘긴다', async () => {
+  const x = await X(), seen = {};
+  const r = await x.readPdf(fakePdfjs(() => {}, seen), new ArrayBuffer(8));
+  assert.equal(r.pages[0].status, 'ok'); assert.match(r.pages[0].text, /햇빛/);
+  assert.equal(seen.closed, 1); assert.match(seen.opt.cMapUrl, /cmaps\/$/); assert.equal(r.truncated, false);
+});
+test('PDF 글 뽑기: 닫다가 실패해도 뽑은 글은 버리지 않는다', async () => {
+  const x = await X();
+  const r = await x.readPdf(fakePdfjs(() => { throw new Error('닫기 실패'); }), new ArrayBuffer(8));
+  assert.equal(r.pages[0].status, 'ok');
+});
