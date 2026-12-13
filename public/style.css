@@ -149,6 +149,9 @@ table.plain th { font-weight: var(--w-strong); width: 28%; background: var(--par
   background: var(--ink); color: var(--white); padding: var(--sp-3) var(--sp-5); border-radius: var(--r-pill); font-size: var(--fs-small); max-width: 90vw;
 }
 /* 오류 알림: 색은 그대로(둘째 강조색 금지), 흰 바탕에 잉크 두 줄 테두리와 앞 표시로 구별 */
+/* 맨 위 층(popover)으로 띄울 때 브라우저 기본 위치와 테두리를 지운다 */
+.toast[popover] { inset: auto; left: 50%; bottom: var(--sp-6); margin: 0; border: 0; overflow: visible; }
+.toast[popover][hidden] { display: none; }
 .toast--error { background: var(--white); color: var(--ink); border: 2px solid var(--ink); font-weight: var(--w-strong); }
 .toast--error::before { content: "! "; }
 

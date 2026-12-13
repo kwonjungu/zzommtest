@@ -23,7 +23,6 @@ let toastTimer = null;
 // 누르거나 Esc 를 누르면 닫힌다.
 let toastEl = null;
 export function toast(text, ms, { error = false } = {}) {
-  // 알림 칸은 열린 창 안으로 옮겨 다니므로(아래) 창이 지워지면 문서에서 빠진다. 처음 찾은 것을 붙들고 다시 붙인다
   const t = toastEl || (toastEl = document.getElementById('toast'));
   if (!t) return;
   const msg = String(text || '');
@@ -31,17 +30,18 @@ export function toast(text, ms, { error = false } = {}) {
   t.setAttribute('role', error ? 'alert' : 'status');
   t.setAttribute('aria-live', error ? 'assertive' : 'polite');
   t.classList.toggle('toast--error', !!error);
-  // 열린 창(dialog)은 맨 위 층에 떠 있어 바깥 알림을 덮는다(R4-2). 그 창 안으로 옮겨 보이게 한다
-  const top = [...(document.querySelectorAll?.('dialog[open]') || [])].pop() || document.body;
-  if (top && t.parentElement !== top) top.append?.(t);
   t.textContent = msg; t.hidden = false;
+  // 열린 창(dialog)은 맨 위 층에 떠 있어 바깥 알림을 덮는다(R4-2). 알림도 맨 위 층(popover)에 띄워 창보다 위에 보이게 한다.
+  // 창 안으로 옮기면 창이 기준이 되어 폭이 좁아지고 글이 세로로 쌓였다(2026-12-13 안내서 사진에서 발견)
+  if (t.showPopover) { if (!t.hasAttribute('popover')) t.setAttribute('popover', 'manual'); try { if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } catch { /* 없으면 예전대로 */ } }
   if (!t.dataset.bound) {
     t.dataset.bound = '1';
-    t.addEventListener('click', () => { t.hidden = true; });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !t.hidden) t.hidden = true; });
+    t.addEventListener('click', () => { hideToast(t); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !t.hidden) hideToast(t); });
   }
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, wait);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { hideToast(t); }, wait);
 }
+function hideToast(t) { t.hidden = true; try { if (t.matches?.(':popover-open')) t.hidePopover(); } catch { /* 무시 */ } }
 // 화면 바꾸기: 새 화면의 첫 제목(없으면 화면 자체)으로 초점을 옮겨, 키보드와 화면 읽기 프로그램이 새 화면 처음부터 시작하게 한다.
 // focus:false 면 옮기지 않는다(입력 칸에 바로 초점을 줄 화면).
 export function show(node, { wide = false, kid = false, focus = true } = {}) {
