@@ -1,342 +1,273 @@
 {
- "at": "2026-12-13 14:47",
+ "at": "2026-12-13 15:24",
  "screens": {
   "첫 화면@phone": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 6,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "첫 화면@tablet": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 6,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "첫 화면@laptop": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 6,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "동의@phone": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 4,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "동의@tablet": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 4,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "동의@laptop": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 4,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "반 목록@phone": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 9,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "반 목록@tablet": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 9,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "반 목록@laptop": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 9,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "선생님 수업@phone": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 25,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "선생님 수업@tablet": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 25,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "선생님 수업@laptop": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 25,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "학생 수업@phone": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 14,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "학생 수업@tablet": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 14,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "학생 수업@laptop": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 14,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "문서 올리기@phone": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 1,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 35,
    "smallList": [
-    "본문으로 건너뛰기",
     "mu-file"
    ]
   },
   "문서 올리기@tablet": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 1,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 35,
    "smallList": [
-    "본문으로 건너뛰기",
     "mu-file"
    ]
   },
   "문서 올리기@laptop": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 1,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 35,
    "smallList": [
-    "본문으로 건너뛰기",
     "mu-file"
    ]
   },
   "질문 만들기@phone": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 1,
    "buttons": 41,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "질문 만들기@tablet": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 1,
    "buttons": 41,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "질문 만들기@laptop": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 2,
    "buttons": 46,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "학생 질문@phone": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 17,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "학생 질문@tablet": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 17,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "학생 질문@laptop": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 17,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "선생님 집계@phone": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 1,
    "buttons": 30,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "선생님 집계@tablet": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 1,
    "buttons": 30,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "선생님 집계@laptop": {
    "overflow": 0,
-   "smallTargets": 1,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 2,
    "buttons": 36,
-   "smallList": [
-    "본문으로 건너뛰기"
-   ]
+   "smallList": []
   },
   "학생 끝@phone": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 4,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "학생 끝@tablet": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 4,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   },
   "학생 끝@laptop": {
    "overflow": 0,
-   "smallTargets": 2,
+   "smallTargets": 0,
    "smallText": 0,
    "extraPrimary": 0,
    "buttons": 4,
-   "smallList": [
-    "본문으로 건너뛰기",
-    "쭘 수업 첫 화면"
-   ]
+   "smallList": []
   }
  },
  "steps": {
-  "첫 화면": 0.52,
-  "로그인과 반 만들기": 0.32,
-  "수업 열기": 0.14,
-  "학생 입장": 0.73,
-  "문서 넣기": 3.64,
-  "질문 띄우고 답 받기": 5.29,
-  "수업 닫기": 0.24
+  "첫 화면": 0.51,
+  "로그인과 반 만들기": 0.29,
+  "수업 열기": 0.15,
+  "학생 입장": 0.6,
+  "문서 넣기": 2.46,
+  "질문 띄우고 답 받기": 5.14,
+  "수업 닫기": 0.43
  },
  "errors": [],
  "api": {
   "calls": 41,
-  "bytes": 27038
+  "bytes": 27049
  },
  "totals": {
   "overflow": 0,
-  "smallTargets": 45,
+  "smallTargets": 3,
   "smallText": 0,
   "extraPrimary": 8,
   "buttons": 566
  },
- "score": 33.7
+ "score": 75.7
 }
