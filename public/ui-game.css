@@ -43,18 +43,19 @@
 .gh-run { display: grid; grid-template-columns: 1fr clamp(250px, 23vw, 400px); height: 100%; }
 .gh-scene { position: relative; overflow: hidden; min-width: 0; }
 .gh-world, .gb-sky, .gl-sea { position: absolute; inset: 0; overflow: hidden; }
-.gh-side { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; background: var(--white); min-height: 0; }
-.gh-time { font-size: clamp(56px, 10vh, 104px); font-weight: var(--w-strong); line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
+.gh-side { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; overflow: hidden; background: var(--white); min-height: 0; }
+.gh-time { white-space: nowrap; font-size: clamp(44px, min(10vh, 6.4vw), 104px); font-weight: var(--w-strong); line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .gh-time.last { color: var(--g-wrong); }
 .gh-side h2 { font-size: clamp(18px, 2.4vh, 26px); margin: 4px 0 0; }
-.gh-rank { --row: clamp(48px, 8.6vh, 76px); list-style: none; margin: 0; padding: 0; position: relative; flex: 1; min-height: calc(var(--row) * 4); overflow: hidden; }
+.gh-rank { --row: clamp(44px, 8vh, 76px); list-style: none; margin: 0; padding: 0; position: relative; flex: 1; min-height: calc(var(--row) * 2); overflow: hidden; }
+.gh-rank:empty::before { content: attr(data-empty); display: block; padding: 12px; border-radius: 12px; background: var(--parch); color: var(--ink-80); font-size: 18px; }
 .gh-rank li { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--row) - 8px); display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 12px; background: var(--tint); font-size: clamp(18px, 2.7vh, 28px); transform: translateY(calc(var(--y) * var(--row))); transition: transform .6s cubic-bezier(.3, 1.3, .5, 1); }
 .gh-rank li > i { font-style: normal; font-weight: var(--w-strong); min-width: 1.1em; color: var(--blue); }
 .gh-rank li > b { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gh-nick { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gh-ok { font-size: 18px; text-align: center; min-height: 1.3em; }
 .gh-ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.gh-ctl button { min-height: 48px; border-radius: var(--r-sm); background: var(--parch); font-size: 18px; color: var(--ink); }
+.gh-ctl button { min-height: 44px; border-radius: var(--r-sm); background: var(--parch); font-size: 18px; color: var(--ink); }
 .gh-say { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; pointer-events: none; }
 .gh-say > div { display: flex; flex-direction: column; align-items: center; padding: 18px 48px 22px; border-radius: 28px; background: var(--white); text-align: center; max-width: 86%; }
 .gh-say img { height: clamp(90px, 17vh, 170px); }
@@ -102,7 +103,7 @@
 /* 결과 */
 .gh-end { height: 100%; overflow: auto; display: grid; grid-template-columns: 1.15fr 1fr; grid-template-rows: auto 1fr auto; gap: 14px 32px; padding: 18px 36px; background: var(--tint); }
 .gh-endtop { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 20px; } .gh-endtop img { width: clamp(90px, 16vh, 150px); grid-row: 1 / 3; }
-.gh-endtop h1 { font-size: clamp(34px, 6.4vh, 64px); align-self: end; } .gh-endtop p { font-size: clamp(20px, 2.8vh, 28px); align-self: start; }
+.gh-endtop h1 { font-size: clamp(26px, min(6.4vh, 7vw), 64px); align-self: end; } .gh-endtop p { font-size: clamp(20px, 2.8vh, 28px); align-self: start; }
 .gh-podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: end; text-align: center; min-height: 250px; }
 .gh-podium > div { display: flex; flex-direction: column; align-items: center; animation: g-up .6s both cubic-bezier(.2, 1.2, .4, 1); }
 .gh-podium .p1 { animation-delay: .9s; } .gh-podium .p2 { animation-delay: .5s; } .gh-podium .p3 { animation-delay: .1s; }
@@ -170,3 +171,17 @@
 .gp-end details { width: 100%; text-align: left; } .gp-end summary { min-height: 56px; display: grid; place-items: center; color: var(--blue); cursor: pointer; } .gp-rev { background: var(--white); border-radius: var(--r-lg); padding: 14px 18px; margin-bottom: 10px; } .gp-rev b { display: block; } .gp-rev span { color: var(--ink-80); }
 
 @media (prefers-reduced-motion: reduce) { .gh *, .gp * { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } .gp-breath i { animation-duration: 3s !important; } }
+
+/* 좁은 화면(선생님 휴대폰, 세로 태블릿): 첫 화면에 시작 단추가 보이게(감사 D4) */
+@media (max-width: 640px) {
+  .gh-setup { justify-content: flex-start; gap: 10px; padding: 12px; }
+  .gh-setup h1 { font-size: 24px; }
+  .gh-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .gh-card { padding: 6px 6px 10px; } .gh-card span { display: none; } .gh-card b { font-size: 18px; }
+  .gh-opts { gap: 8px; } .gh-seg button { min-height: 44px; padding: 0 12px; font-size: 17px; }
+  .gh-start { min-height: 56px; width: 100%; font-size: 22px; }
+  .gh-run { grid-template-columns: 1fr; grid-template-rows: minmax(200px, 1fr) auto; } .gh-side { gap: 6px; } .gh-rank { flex: none; height: calc(var(--row) * 3); min-height: 0; }
+  .gh-end { grid-template-columns: 1fr; padding: 12px 16px; } .gh-endtop img { width: 72px; }
+  .gh-endbtn button { flex: 1; padding: 0 12px; white-space: nowrap; font-size: 22px; }
+}
+@media (min-width: 641px) and (max-aspect-ratio: 4/5) { .gh-run { grid-template-columns: 1fr 260px; } }

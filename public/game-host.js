@@ -17,6 +17,12 @@ export function mountGameHost(el, { lid, api, onEnd, items = null, title = '' })
     let game = null, board = null, scene = null, view = '', dead = false, skew = 0, boardAt = 0, ticking = false, evId = null, pastId = null, hits = 0, lastSec = -1, opening = false, myGid = null;
     const pickd = { kind: 'boat', mode: 'solo', teams: 2, minutes: 6 };
     const root = document.createElement('div'); root.className = 'gh'; el.replaceChildren(root);
+    // 놓인 자리(수업 화면의 가득 찬 시트, 점검 페이지)에 맞춰 높이를 정한다: 아래가 잘리거나 넘치지 않게(감사 D4)
+    const fit = () => {
+        const dlg = root.closest('dialog'), pad = dlg ? parseFloat(getComputedStyle(dlg).paddingBottom) || 0 : 0;
+        root.style.height = Math.max(360, Math.floor(innerHeight - root.getBoundingClientRect().top - pad)) + 'px';
+    };
+    addEventListener('resize', fit); requestAnimationFrame(fit);
     const post = (path, body = {}) => api.teacherCall('POST', base + path, body);
     const now = () => Date.now() + skew;
     const msg = e => e?.message || '잠시 뒤 다시 눌러 주세요.';
@@ -86,6 +92,8 @@ export function mountGameHost(el, { lid, api, onEnd, items = null, title = '' })
             const b = li.lastElementChild; if (b.textContent !== x.txt) { b.textContent = x.txt; move(b, [{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 300 }); }
         });
         for (const k of left) { rows.get(k).remove(); rows.delete(k); }
+        // 아직 점수가 없으면 빈 칸 대신 안내(방울배는 띄워야 점수가 생긴다, 감사 D4)
+        ol.dataset.empty = list.length ? '' : game.kind === 'boat' ? '방울을 띄우면 여기에 나와요' : '곧 여기에 나와요';
         root.querySelector('.gh-ok').textContent = board.ok ? `우리 반이 맞힌 문제 ${board.ok}개` : '';
     }
     function paintEvent() {
@@ -195,5 +203,5 @@ export function mountGameHost(el, { lid, api, onEnd, items = null, title = '' })
         sub(`class_lessons/${lid}/quiz/game`, onGame);
         sub(`class_lessons/${lid}/quiz/board`, b => { if (dead || !b || (game && b.gid !== game.gid)) { if (b && !game) board = b; return; } board = b; boardAt = Date.now(); if (game) onBoard(); });
     })();
-    return { destroy() { dead = true; clearInterval(beat); offs.forEach(f => f?.()); scene?.destroy(); sfx.close(); root.remove(); } };
+    return { destroy() { dead = true; clearInterval(beat); removeEventListener('resize', fit); offs.forEach(f => f?.()); scene?.destroy(); sfx.close(); root.remove(); } };
 }

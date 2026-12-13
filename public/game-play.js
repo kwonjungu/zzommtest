@@ -16,6 +16,9 @@ export function mountGamePlay(el, { lid, gid: fixed = '', api }) {
     const root = document.createElement('div'); root.className = 'gp';
     root.innerHTML = `<header class="gp-top"><span class="gp-who"></span><b class="gp-score"></b><span class="gp-time" role="timer"></span><button type="button" class="gp-sound" aria-label="소리 켜기">${soundIcon(false)}</button></header><div class="gp-lift"></div><div class="gp-chip" role="status" hidden></div><main class="gp-main"></main><div class="gp-cover" hidden></div>`;
     el.replaceChildren(root);
+    // 놓인 자리(학생 수업 화면을 덮는 칸)를 끝까지 채운다: 아래 흰 띠가 남지 않게(감사 D5)
+    const fit = () => { const h = el.clientHeight; root.style.minHeight = (h > 200 ? h : Math.floor(innerHeight - root.getBoundingClientRect().top)) + 'px'; };
+    addEventListener('resize', fit); requestAnimationFrame(fit);
     const $ = s => root.querySelector(s), main = $('.gp-main');
     const now = () => Date.now() + skew, mod = () => GAMES[game?.kind];
     const call = async (path, body = {}) => {
@@ -135,5 +138,5 @@ export function mountGamePlay(el, { lid, gid: fixed = '', api }) {
     const onKey = e => { const n = Number(e.key); if (n >= 1 && n <= 4 && phase === 'ask') root.querySelector(`.gp-opts button[data-i="${n - 1}"]:not(:disabled)`)?.click(); };
     addEventListener('keydown', onKey);
     Promise.resolve(api.watchDoc(`class_lessons/${lid}/quiz/game`, onGame, () => {})).then(off => dead ? off?.() : offs.push(off), () => {});
-    return { destroy() { dead = true; gen++; clearInterval(beat); removeEventListener('keydown', onKey); offs.forEach(f => f?.()); sfx.close(); root.remove(); } };
+    return { destroy() { dead = true; gen++; clearInterval(beat); removeEventListener('keydown', onKey); removeEventListener('resize', fit); offs.forEach(f => f?.()); sfx.close(); root.remove(); } };
 }
