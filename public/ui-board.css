@@ -1,1 +1,5 @@
 /* 화면 묶음: board (style.css 다음에 읽힌다) */
+
+/* 학생: 선생님이 띄운 퀴즈가 화면 전체를 덮는다 */
+.quiz-cover { position: absolute; inset: 0; z-index: 30; overflow: auto; background: var(--white); }
+.quiz-cover[hidden] { display: none; }

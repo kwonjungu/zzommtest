@@ -9,7 +9,7 @@ import { mountTeacherQuestion } from './teacher-question.js';
 const SUBJECTS = ['국어', '수학', '사회', '과학', '영어', '음악', '미술', '체육', '창체'];
 const icon = n => h('img', { class: 'ic', src: `/assets/theme/ic-${n}.svg`, alt: '', 'aria-hidden': 'true' });
 
-export function mountRunBar({ lid }) {
+export function mountRunBar({ lid, room = {} }) {
   const host = document.querySelector('.lesson');
   const find = c => host?.querySelector(c);
   if (!host || !find('.contents')) return { destroy() {} };
@@ -22,7 +22,9 @@ export function mountRunBar({ lid }) {
   const notice = h('div', { class: 'live-note', hidden: true });
   const list = h('ol', { class: 'content-list' });
   const addBtn = h('button', { class: 'btn-primary add-content', type: 'button' }, '+ 내용 추가');
-  find('.contents').replaceChildren(addBtn, notice, list);
+  // 지금 학생에게 띄운 퀴즈(수업 문서 quiz). 다시 열기와 끝내기
+  const quizNote = h('div', { class: 'live-note', hidden: true });
+  find('.contents').replaceChildren(addBtn, quizNote, notice, list);
   const prev = h('button', { class: 'btn-plain run-btn', type: 'button', disabled: true }, '이전');
   const where = h('span', { class: 'run-where', 'aria-live': 'polite' });
   const next = h('button', { class: 'btn-primary run-btn', type: 'button', disabled: true }, '다음');
@@ -188,6 +190,7 @@ export function mountRunBar({ lid }) {
   function addMenu() {
     openSheet(`「${tabName(view)}」에 추가`, h('div', { class: 'add-grid' },
       row('문서와 그림', openUpload, { ic: 'doc' }), row('질문', () => questionForm({ now: false }), { ic: 'question' }),
+      row('퀴즈', openQuiz, { ic: 'question' }),
       row('빈 칠판', async () => { const r = await tryEdit({ op: 'add_board', tab: view }); if (r && !lesson?.step) show(r.id); }, { ic: 'board' })));
   }
   function cardMenu(cs, i) {
@@ -250,6 +253,30 @@ export function mountRunBar({ lid }) {
     } }, `${d.name} (${d.pages}쪽)`))));
   }
 
+  // ---- 퀴즈(코스웨어: 만들기, 내주기, 결과). 회차를 내면 학생 화면이 퀴즈로 바뀐다 ----
+  async function openQuiz() {
+    const slot = h('div');
+    openSheet('퀴즈', slot);
+    sheet.classList.add('sheet--wide');
+    try {
+      const { mountCourseware } = await import('./quiz-course.js');
+      if (!slot.isConnected) return;
+      const cw = mountCourseware(slot, { rid: room.rid || lesson?.rid, room, api, lid, onPlay: async run => {
+        if (run.mode !== 'live' && run.mode !== 'self') return;   // 낱말 카드는 선생님 화면에서만
+        try { await api.lessonState(lid, { quiz: { qid: run.qid, runId: run.runId, mode: run.mode } }); } catch (e) { toast(errText(e)); }
+      } });
+      closeUpload = () => cw?.destroy?.();
+    } catch (e) { slot.replaceChildren(h('p', { class: 'muted' }, errText(e))); }
+  }
+  function drawQuiz() {
+    const q = lesson?.quiz;
+    quizNote.hidden = !q;
+    if (!q) return quizNote.replaceChildren();
+    quizNote.replaceChildren(h('p', {}, q.mode === 'live' ? '학생 화면에 다 같이 푸는 퀴즈가 떠 있어요.' : '학생이 각자 퀴즈를 풀고 있어요.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn-plain', type: 'button', onclick: openQuiz }, '퀴즈 화면'),
+        h('button', { class: 'btn-primary', type: 'button', onclick: async () => { try { await api.lessonState(lid, { quiz: null }); } catch (e) { toast(errText(e)); } } }, '퀴즈 끝내기')));
+  }
+
   // ---- 질문 ----
   function questionForm({ now: live = false, after = '' } = {}) {
     const slot = h('div'), tab = live ? liveTab() || view : view;
@@ -289,7 +316,7 @@ export function mountRunBar({ lid }) {
         const before = liveTab();
         lesson = l;
         if (liveTab() && liveTab() !== before && (!view || view === before)) view = liveTab();   // 다른 창에서 과목을 바꾼 경우에도 따라간다
-        draw(); question.update(l);
+        draw(); drawQuiz(); question.update(l);
       }, () => {});
       if (dead) off?.(); else offs.push(off);
     } catch { /* 수업 화면이 따로 알린다 */ }

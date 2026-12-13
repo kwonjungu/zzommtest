@@ -135,5 +135,8 @@ test('꾸러미마다 지금 할 일', async () => {
     assert.strictEqual(stageOf({ items: [{ checked: false }] }, { status: 'closed' }), 'check'); assert.strictEqual(stageOf({ items: [MC] }, null), 'give');
     assert.strictEqual(stageOf({ items: [MC] }, { status: 'open' }), 'open'); assert.strictEqual(stageOf({ items: [MC] }, { status: 'closed' }), 'done');
 });
-// 응답 수와 분포 길은 이제 서버(lib/quiz.js)에 있고 시험은 tests/quiz.test.js 에 있다
-
+test('실시간 집계 배열은 객관식 보기와 O, X 순서대로 보여 준다', async () => {
+    const { distRows } = await load('quiz-host.js');
+    assert.deepStrictEqual(distRows(MC, 1, [0, 3, 2]).map(r => r.n), [0, 3, 2]);
+    assert.deepStrictEqual(distRows(OX, 'O', [0, 4]).map(r => [r.key, r.n, r.right]), [['O', 0, true], ['X', 4, false]]);
+});

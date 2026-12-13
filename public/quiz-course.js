@@ -85,8 +85,8 @@ export function mountCourseware(el, { rid, room, api, lid = '', onPlay }) {
       if (run.stats) { rates.set(run.runId, run.stats.answered ? Math.round(run.stats.correctRate * 100) : null); return again(); }
       if (run.status !== 'open' && rates.has(run.runId)) return;
       let once = false, off = null;
-      api.watchQuery(`${path}/${run.runId}/students`, {}, s => { if (stop) return; rates.set(run.runId, classRate(run, gridOf(run, s))); again(); if (run.status !== 'open') { once = true; off?.(); } }, () => {})
-        .then(f => { off = f; if (stop || once) f?.(); else offSt = f; }).catch(() => {});
+      api.watchQuery(`${path}/${run.runId}/students`, {}, s => { if (stop || at !== rev) return; rates.set(run.runId, classRate(run, gridOf(run, s))); again(); if (run.status !== 'open') { once = true; off?.(); } }, () => {})
+        .then(f => { off = f; if (stop || once || at !== rev) f?.(); else offSt = f; }).catch(() => {});
     }, () => {}).then(f => { if (stop) f?.(); else offRun = f; }).catch(() => {});
   }
   const rateText = r => r == null ? [h('span', { class: 'zq-hint' }, '낸 답이 없어요')] : [h('span', { class: 'zq-hint' }, '반 정답률 '), h('b', {}, `${r}%`)];
