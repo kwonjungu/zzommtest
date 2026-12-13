@@ -31,7 +31,7 @@ app.set('trust proxy', true);
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'zzoom-class', region: 'dev-fake' }));
 // 화면이 Firebase 를 초기화할 수 있게 모양만 맞춘 설정(실제 프로젝트가 아님)
 app.get('/api/config', (req, res) => res.json({ apiKey: 'dev-fake-key', authDomain: 'localhost', projectId: 'dev-fake', appId: '1:0:web:0', storageBucket: '', messagingSenderId: '0', features: String(process.env.CLASS_FEATURES || '').split(',').filter(Boolean) }));
-for (const m of ['../lib/rooms', '../lib/lessons', '../lib/strokes', '../lib/people', '../lib/polls', '../lib/plan', '../lib/materials', ...(process.env.CLASS_FEATURES || '').split(',').filter(f => f === 'quiz').flatMap(() => ['../lib/quiz', '../lib/quiz-gen', '../lib/game'])]) app.use('/api', require(m).createRouter(deps));
+for (const m of ['../lib/rooms', '../lib/lessons', '../lib/strokes', '../lib/people', '../lib/polls', '../lib/plan', '../lib/materials', '../lib/prep', ...(process.env.CLASS_FEATURES || '').split(',').filter(f => f === 'quiz').flatMap(() => ['../lib/quiz', '../lib/quiz-gen', '../lib/game'])]) app.use('/api', require(m).createRouter(deps));
 app.use('/api', require('../server').errorHandler);
 app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
 // ---- Firebase SDK 흉내(화면 점검용) ----
@@ -46,6 +46,21 @@ app.get('/dev/read', async (req, res) => {
     const { doc, coll, where, order, limit } = req.query;
     if (doc) return res.json({ data: await fb.get(String(doc)) });
     res.json({ docs: await fb.query(String(coll), { where: JSON.parse(where || '[]'), orderBy: order ? JSON.parse(order) : undefined, limit: Number(limit) || undefined }) });
+});
+// 감사 화면 흐름 전용 고정 자료. 이 흉내 서버의 메모리 Firestore만 바꾼다.
+app.get('/dev/seed-quiz', async (req, res) => {
+    const rid = String(req.query.rid || '');
+    if (!/^r[A-Za-z0-9_-]{8,40}$/.test(rid)) return res.status(400).json({ error: 'bad_room' });
+    if (!(await fb.get(`class_rooms/${rid}`))) return res.status(404).json({ error: 'room_not_found' });
+    const at = Date.now();
+    const items = [
+        { type: 'mc', q: '가장 먼저 피는 꽃은?', choices: ['정답-해바라기', '오답-보리', '오답-구름'], answer: 0, explain: '해바라기가 먼저 피어요.', checked: true },
+        { type: 'mc', q: '하늘이 맑을 때 보이는 색은?', choices: ['파랑', '빨강', '노랑'], answer: 0, explain: '맑은 하늘은 파랗게 보여요.', checked: true },
+        { type: 'mc', q: '봄에 자주 볼 수 있는 것은?', choices: ['새싹', '눈사람', '얼음집'], answer: 0, explain: '봄에는 새싹이 돋아요.', checked: true }
+    ];
+    const qid = 'qloop01aaaaaa';
+    await fb.set(`class_rooms/${rid}/quizzes/${qid}`, { title: 'L01 확인 퀴즈', items, createdAt: at, updatedAt: at });
+    res.json({ qid });
 });
 const SHIM = {
     app: `const apps = [];

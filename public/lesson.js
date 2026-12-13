@@ -77,13 +77,16 @@ async function mountBoard(el, ctx) {
   // 도구 막대: 펜 3색, 형광펜 3색, 도형 6종, 모눈, 채우기, 쪽 지우기
   let cur = null, erasing = false;
   const pick = (btn, t) => { erasing = false; canvas.classList.remove('erasing'); cur?.setAttribute('aria-pressed', 'false'); btn.setAttribute('aria-pressed', 'true'); cur = btn; board.setTool(t); };
-  const tbtn = (label, t, swatch = '') => {   // swatch: 판서 팔레트 색(데이터라 색만 style 로)
-    const b = h('button', { class: 'btn-plain tool' + (swatch ? ' tool-swatch' : ''), type: 'button', 'aria-pressed': 'false', title: label, ...(swatch ? { style: `color:${swatch}` } : {}) }, label);
+  const COLOR_NAME = { '#e5484d': '빨강', '#2f6feb': '파랑', '#1d1d1f': '검정', '#ffe14d': '노랑', '#9be15d': '연두', '#ff8ad8': '분홍' };
+  const tbtn = (label, t, swatch = '', accessibleName = label) => {   // swatch: 판서 팔레트 색(데이터라 색만 style 로)
+    const name = swatch ? accessibleName : label;
+    const b = h('button', { class: 'btn-plain tool' + (swatch ? ' tool-swatch' : ''), type: 'button', 'aria-pressed': 'false', 'aria-label': name, title: name, ...(swatch ? { style: `color:${swatch}` } : {}) }, label);
     b.addEventListener('click', () => pick(b, t));
     return b;
   };
-  const penBtns = PALETTE.pen.map(c => tbtn('●', { tool: 'pen', color: c, w: 0.004 }, c));
-  const hlBtns = PALETTE.hl.map(c => tbtn('▬', { tool: 'hl', color: c, w: 0.01 }, c));
+  const colorName = c => COLOR_NAME[String(c).toLowerCase()] || '색';
+  const penBtns = PALETTE.pen.map(c => tbtn('●', { tool: 'pen', color: c, w: 0.004 }, c, `${colorName(c)} 펜`));
+  const hlBtns = PALETTE.hl.map(c => tbtn('▬', { tool: 'hl', color: c, w: 0.01 }, c, `${colorName(c)} 형광펜`));
   let shapeColor = PALETTE.pen[2], fill = false;
   const SHAPES = [['line', '직선'], ['arrow', '화살표'], ['rect', '사각형'], ['ellipse', '원'], ['tri', '삼각형'], ['poly', '오각형']];
   const shapeBtns = SHAPES.map(([kind, label]) => {
@@ -334,13 +337,13 @@ async function mountSeats(el, ctx) {
   }
   function draw() {
     const { summary } = S.renderSeats(grid, { seats: Number(room.seats) || 0, people: current(), hands, nicks, answered, teacherPage: ctx.lesson ? drawPage(ctx.lesson) : null });
-    head.textContent = `접속 ${summary.online}명` + (summary.alerts ? `, 살펴볼 학생 ${summary.alerts}명` : '') + (summary.hands ? `, 손 ${summary.hands}명` : '');
+    head.textContent = `접속 ${summary.online}명` + (summary.alerts ? `, 살펴볼 학생 ${summary.alerts}명` : '') + (summary.hands ? `, 신호 ${summary.hands}명` : '');
   }
   const denied = (e, kind) => { if (kind === 'other') toast('좌석표 연결이 잠깐 끊겼어요.'); };
   offs.push(await api.watchQuery(`class_lessons/${lid}/people`, {}, docs => {
     people = {}; for (const d of docs) people[d.no || d.id] = d; draw();
   }, denied));
-  offs.push(await api.watchQuery(`class_lessons/${lid}/hands`, {}, docs => { hands = docs.map(d => ({ no: d.no, at: d.at })); draw(); }, denied));
+  offs.push(await api.watchQuery(`class_lessons/${lid}/hands`, {}, docs => { hands = docs.map(d => ({ no: d.no, at: d.at, signal: d.signal || 'hand' })); draw(); }, denied));
   offs.push(await api.watchQuery(`class_rooms/${ctx.rid}/seats`, {}, docs => {
     nicks = {}; for (const d of docs) nicks[d.id] = d.nick || ''; draw();
   }, denied));
@@ -381,18 +384,51 @@ async function mountStudentBar(el, ctx) {
     getExtra: () => (ctx.view === 'fail' ? { noImg: true } : {})
   });
   ctx.onView = () => hb.beat();
-  let up = false;
-  const hand = h('button', { class: 'btn-primary hand-btn', type: 'button' }, '손들기');
-  hand.addEventListener('click', async () => {
-    hand.disabled = true;
-    try { await api.studentCall('POST', `${path}/hand`, { up: !up }); }
-    catch (e) { toast(errText(e)); }
-    finally { hand.disabled = false; }
-  });
-  const setUp = v => { up = v; hand.textContent = up ? '손 내리기' : '손들기'; };
+  let signal = 'none', pending = '', sending = false, clearAfterSend = false, page = drawPage(ctx.lesson);
+  const choices = [
+    ['hand', '손들기', '손 내리기'],
+    ['done', '다 했어요', '완료 신호 취소'],
+    ['help', '도와주세요', '도움 신호 취소']
+  ];
+  const buttons = new Map();
+  const paint = () => {
+    for (const [kind, label, cancel] of choices) {
+      const b = buttons.get(kind), active = signal === kind;
+      b.textContent = active ? cancel : label;
+      b.disabled = sending;
+      b.setAttribute('aria-pressed', String(active));
+      b.classList.toggle('btn-primary', active || kind === 'hand' && !active);
+      b.classList.toggle('btn-plain', !active && kind !== 'hand');
+    }
+  };
+  const sendSignal = async next => {
+    if (sending) { if (next === 'none') clearAfterSend = true; return; }
+    sending = true; pending = next; paint();
+    try {
+      const r = await api.studentCall('POST', `${path}/hand`, { signal: next });
+      signal = r.signal || next;
+    } catch (e) { toast(errText(e)); }
+    finally {
+      sending = false; pending = ''; paint();
+      if (clearAfterSend) { clearAfterSend = false; if (signal !== 'none') sendSignal('none'); }
+    }
+  };
+  for (const [kind, label] of choices) {
+    const b = h('button', { class: `btn-${kind === 'hand' ? 'primary' : 'plain'} hand-btn`, type: 'button', 'aria-pressed': 'false' }, label);
+    buttons.set(kind, b);
+    b.addEventListener('click', () => sendSignal(signal === kind ? 'none' : kind));
+  }
   const offs = [];
-  if (ctx.sid) offs.push(await api.watchDoc(`class_lessons/${lid}/hands/${ctx.sid}`, d => setUp(!!d), () => {}));
-  el.replaceChildren(h('div', { class: 'row' }, hand));
+  if (ctx.sid) offs.push(await api.watchDoc(`class_lessons/${lid}/hands/${ctx.sid}`, d => { signal = d?.signal || (d ? 'hand' : 'none'); paint(); }, () => {}));
+  offs.push(ctx.onLesson(l => {
+    const nextPage = drawPage(l);
+    if (nextPage !== page) {
+      page = nextPage;
+      if (signal !== 'none' || (pending && pending !== 'none')) sendSignal('none');
+    }
+  }));
+  el.replaceChildren(h('div', { class: 'row', role: 'group', 'aria-label': '선생님에게 알리기' }, ...buttons.values()));
+  paint();
   return { destroy() { hb.stop(); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };
 }
 

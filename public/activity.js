@@ -15,7 +15,7 @@ export function openActivity({ lid, seats, api, getPeople = () => ({}), getNicks
   dlg.addEventListener('close', close);
   dlg.showModal();
 
-  const answer = (p, v) => v === undefined ? '' : p.kind === 'short' ? String(v) : (p.options || OX)[v] ?? '';
+  const answer = (p, v) => v === undefined ? '' : v?.unsure === true ? '잘 모르겠어요' : p.kind === 'short' ? String(v) : (p.options || OX)[v] ?? '';
   function draw() {
     if (!data) return;
     const key = JSON.stringify([data.polls, data.strokes, picked, getNicks(), Object.keys(getPeople())]);
@@ -24,7 +24,7 @@ export function openActivity({ lid, seats, api, getPeople = () => ({}), getNicks
     const nicks = getNicks(), people = getPeople();
     const nos = Array.from({ length: seats }, (_, i) => i + 1).filter(no => people[no] || nicks[no] || data.polls.some(p => no in p.answers) || data.strokes[no]);
     const open = data.polls.filter(p => p.status === 'open').at(-1);
-    sum.textContent = open ? `지금 질문에 ${Object.keys(open.answers).length}명이 답했어요.` : data.polls.length ? `질문 ${data.polls.length}개` : '';
+    sum.textContent = open ? `지금 질문에 ${Object.keys(open.answers).length}명이 응답했어요.` : data.polls.length ? `질문 ${data.polls.length}개` : '';
     if (!nos.length) { body.replaceChildren(h('p', { class: 'muted' }, '학생이 들어오면 여기에 나와요.')); return; }
     const focus = data.polls.find(p => p.pid === picked);
     const table = h('table', { class: 'act-table' },

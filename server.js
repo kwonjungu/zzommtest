@@ -40,7 +40,7 @@ function mountApi(deps, target = app) {
     const features = new Set(String(process.env.CLASS_FEATURES || '').split(',').map(x => x.trim()).filter(Boolean));
     // require 는 반드시 글자 그대로 적는다: 변수로 부르면 Vercel 묶음에서 파일이 빠져 API 전체가 멈춘다(2026-12-12 실제로 겪음)
     const routers = [require('./lib/rooms'), require('./lib/lessons'), require('./lib/strokes'), require('./lib/people'),
-        require('./lib/polls'), require('./lib/plan'), require('./lib/materials')];
+        require('./lib/polls'), require('./lib/plan'), require('./lib/materials'), require('./lib/prep')];
     if (features.has('tasks')) routers.push(require('./lib/tasks'));
     if (features.has('quiz')) routers.push(require('./lib/quiz'), require('./lib/quiz-gen'), require('./lib/game'));   // 퀴즈 게임도 퀴즈와 함께 켠다
     for (const r of routers) target.use('/api', r.createRouter(deps));

@@ -58,6 +58,51 @@ test('선택형 만들기, 답하기, 첫 답만, 공개 전에는 문서에 집
     } finally { t.srv.close(); }
 });
 
+test('W02: 잘 모르겠어요는 낸 답으로 세고, 교사 활동표에서만 보이며 공개 결과에는 나오지 않음', async () => {
+    const t = await setup();
+    try {
+        await t.fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: { 3: { ver: 1, sid: 's000000000003' }, 4: { ver: 1, sid: 's000000000004' } } });
+        const pid = await mk(t, { kind: 'choice', question: '어느 것이 더 클까요?', options: ['1/2', '1/3'] });
+        const sent = await t.student(`/lessons/${LID}/polls/${pid}/answer`, { unsure: true }, 3);
+        assert.strictEqual(sent.status, 200);
+        assert.deepStrictEqual(await sent.json(), { ok: true, accepted: true });
+        assert.strictEqual(await t.redis.hget(voteKey(LID, pid), 'v:s000000000003'), 'a:__zzoom_unsure__not_a_student_answer__');
+        const mine = await (await t.student(`/lessons/${LID}/polls/${pid}/mine`, null, 3, 'GET')).json();
+        assert.deepStrictEqual(mine, { answered: true, unsure: true });
+        const tally = await (await t.teacher(`/lessons/${LID}/polls/${pid}/tally`, null, 'GET')).json();
+        assert.strictEqual(tally.total, 1); assert.strictEqual(tally.unsure, 1); assert.deepStrictEqual(tally.nos, [3]);
+        const activity = await (await t.teacher(`/lessons/${LID}/activity`, null, 'GET')).json();
+        assert.deepStrictEqual(activity.polls[0].answers[3], { unsure: true });
+        assert.strictEqual((await t.student(`/lessons/${LID}/activity`, null, 3, 'GET')).status, 401);
+        await t.teacher(`/lessons/${LID}/polls/${pid}/reveal`, {});
+        const publicPoll = await t.fb.get(`class_lessons/${LID}/polls/${pid}`);
+        assert.deepStrictEqual(publicPoll.result, { total: 0, counts: [0, 0] });
+        assert.ok(!JSON.stringify(publicPoll).includes('잘 모르겠어요'));
+
+        const shortPid = await mk(t, { kind: 'short', question: '한 줄로 적어요.' });
+        assert.strictEqual((await t.student(`/lessons/${LID}/polls/${shortPid}/answer`, { unsure: true }, 4)).status, 200);
+        const shortTally = await (await t.teacher(`/lessons/${LID}/polls/${shortPid}/tally`, null, 'GET')).json();
+        assert.strictEqual(shortTally.unsure, 1); assert.deepStrictEqual(shortTally.answers, []);
+        await t.teacher(`/lessons/${LID}/polls/${shortPid}/reveal`, {});
+        const shortPublic = await t.fb.get(`class_lessons/${LID}/polls/${shortPid}`);
+        assert.deepStrictEqual(shortPublic.result, { total: 0, counts: [], answers: [] });
+        const all = await (await t.teacher(`/lessons/${LID}/activity`, null, 'GET')).json();
+        assert.deepStrictEqual(all.polls.find(p => p.question === '한 줄로 적어요.').answers[4], { unsure: true });
+
+        const textPid = await mk(t, { kind: 'short', question: '그대로 답해요.' });
+        assert.strictEqual((await t.student(`/lessons/${LID}/polls/${textPid}/answer`, { text: '__unsure__' }, 5)).status, 200);
+        const textTally = await (await t.teacher(`/lessons/${LID}/polls/${textPid}/tally`, null, 'GET')).json();
+        assert.strictEqual(textTally.unsure, undefined);
+        assert.deepStrictEqual(textTally.answers, [{ text: '__unsure__', count: 1 }]);
+
+        const labelPid = await mk(t, { kind: 'short', question: '문장으로 답해요.' });
+        assert.strictEqual((await t.student(`/lessons/${LID}/polls/${labelPid}/answer`, { text: '잘 모르겠어요' }, 6)).status, 200);
+        await t.teacher(`/lessons/${LID}/polls/${labelPid}/reveal`, { picks: ['잘 모르겠어요'] });
+        const labelPublic = await t.fb.get(`class_lessons/${LID}/polls/${labelPid}`);
+        assert.deepStrictEqual(labelPublic.result.answers, [{ text: '잘 모르겠어요', count: 1 }]);
+    } finally { t.srv.close(); }
+});
+
 test('공개하면 집계가 문서에 처음 적히고 마감된다, 공개 뒤 답은 거절', async () => {
     const t = await setup();
     try {
@@ -258,6 +303,9 @@ function fakeEl() {
     };
 }
 const choiceTarget = i => ({ closest: sel => sel === '.poll-choice' ? { dataset: { i: String(i) } } : null });
+const unsureTarget = { closest: sel => sel === '.poll-unsure' ? { disabled: false } : null };
+// U-D3-1: 보기를 고른 뒤 '이 답으로 내기'(.poll-submit)를 눌러야 낸다
+const submitTarget = { closest: sel => sel === '.poll-submit' ? {} : null };
 
 test('화면 재진입: 같은 요소에 다시 붙여도 한 번 누르면 답 요청은 한 번, 보내는 중 두 번 눌러도 한 번', async () => {
     const { mountStudentPoll } = await import('../public/polls.js');
@@ -270,7 +318,10 @@ test('화면 재진입: 같은 요소에 다시 붙여도 한 번 누르면 답 
     mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);   // 화면 재진입
     await new Promise(r => setImmediate(r));
     el.fire('click', choiceTarget(0));
-    el.fire('click', choiceTarget(1));   // 보내는 중 또 누름
+    assert.strictEqual(posts, 0, '보기만 누르면 아직 내지 않는다');
+    el.fire('click', choiceTarget(1));   // 다른 보기로 바꿔 고름
+    el.fire('click', submitTarget);
+    el.fire('click', submitTarget);   // 보내는 중 또 누름
     assert.strictEqual(posts, 1, `답 요청 ${posts}번`);
     release({ ok: true, accepted: true });
 });
@@ -285,6 +336,7 @@ test('화면 재진입: destroy 없이 다시 붙여도 앞 붙임의 클릭 처
     mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
     await new Promise(r => setImmediate(r));
     el.fire('click', choiceTarget(0));
+    el.fire('click', submitTarget);
     assert.strictEqual(posts, 1, `답 요청 ${posts}번`);
 });
 
@@ -297,11 +349,126 @@ test('학생 화면: 공개 전에는 집계가 없고, 낸 답이 보이며, �
     const p = mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
     assert.ok(!el.innerHTML.includes('선택형'));
     el.fire('click', choiceTarget(1));
+    assert.ok(el.innerHTML.includes('aria-pressed="true"') && el.innerHTML.includes('이 답으로 내기'), '고른 보기 표시와 내기 단추');
+    assert.ok(!el.innerHTML.includes('답을 냈어요'));
+    el.fire('click', submitTarget);
     await new Promise(r => setImmediate(r));
     assert.ok(el.innerHTML.includes('답을 냈어요')); assert.ok(el.innerHTML.includes('&lt;배&gt;')); assert.ok(!el.innerHTML.includes('사과'));
     assert.ok(!el.innerHTML.includes('명'));
     p.update({ ...poll, status: 'closed', shown: true, result: { total: 2, counts: [1, 1] } });
     assert.ok(el.innerHTML.includes('2명 답함')); assert.strictEqual(el.innerHTML.split('내 답').length - 1, 1);
+});
+
+test('W02 화면: 잘 모르겠어요를 고르고 내면 낸 표시가 나오며 새로 고침 뒤 복원', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const el = fakeEl(), sent = [];
+    const p = mountStudentPoll(el, { lid: LID, call: (m, path, body) => {
+        if (m === 'GET') return Promise.resolve({ answered: false });
+        sent.push(body); return Promise.resolve({ ok: true, accepted: true });
+    } }, 'pabcdefghijklmn', { kind: 'choice', question: '고르세요', status: 'open', shown: false, options: ['가', '나'] });
+    el.fire('click', unsureTarget);
+    assert.ok(el.innerHTML.includes('aria-pressed="true"') && el.innerHTML.includes('잘 모르겠어요로 내기'));
+    el.fire('click', submitTarget);
+    await new Promise(r => setImmediate(r));
+    assert.deepStrictEqual(sent, [{ unsure: true }]);
+    assert.ok(el.innerHTML.includes('잘 모르겠어요로 냈어요.'));
+    p.destroy();
+
+    const restored = fakeEl();
+    mountStudentPoll(restored, { lid: LID, call: () => Promise.resolve({ answered: true, unsure: true }) }, 'pabcdefghijklmn', { kind: 'choice', question: '고르세요', status: 'open', shown: false, options: ['가', '나'] });
+    await new Promise(r => setImmediate(r));
+    assert.ok(restored.innerHTML.includes('잘 모르겠어요로 냈어요.'));
+});
+
+test('W02 짧은 글: 답 칸을 비워도 잘 모르겠어요로 제출할 수 있다', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const el = fakeEl(), sent = [];
+    el.querySelector = selector => selector === '.poll-input' ? { value: '', focus() {} } : null;
+    mountStudentPoll(el, { lid: LID, call: (m, path, body) => {
+        if (m === 'GET') return Promise.resolve({ answered: false });
+        sent.push(body); return Promise.resolve({ ok: true, accepted: true });
+    } }, 'pabcdefghijklmn', { kind: 'short', question: '한 줄로 적어요.', status: 'open', shown: false });
+    el.fire('click', unsureTarget);
+    el.fire('submit', {});
+    await new Promise(r => setImmediate(r));
+    assert.deepStrictEqual(sent, [{ unsure: true }]);
+    assert.ok(el.innerHTML.includes('잘 모르겠어요로 냈어요.'));
+});
+
+test('W14 최근 질문 다시 쓰기: 출제한 질문만 최신 3개, 답과 pid 없이 새 초안 재료로 돌린다', async () => {
+    const { recentQuestionDrafts } = await import('../public/teacher-question.js');
+    const out = recentQuestionDrafts([
+        { qid: 'qold', kind: 'ox', question: '오래된 질문', pid: 'pold', publishedAt: 1, answers: { 3: 0 } },
+        { qid: 'qnew', kind: 'short', question: '최근 질문', pid: 'pnew', publishedAt: 9, answers: { 4: '답' } },
+        { qid: 'qdraft', kind: 'choice', question: '아직 안 낸 질문', updatedAt: 10, options: ['가', '나'] },
+        ...Array.from({ length: 4 }, (_, i) => ({ qid: `q${i}`, kind: 'ox', question: `질문 ${i}`, pid: `p${i}`, publishedAt: 5 + i }))
+    ]);
+    assert.deepStrictEqual(out.map(x => x.question), ['최근 질문', '질문 3', '질문 2']);
+    assert.ok(out.every(x => !('pid' in x) && !('answers' in x)));
+});
+
+test('U-D3-1: 끊겨서 못 낸 답은 연결이 돌아오면 같은 답을 한 번 다시 보내고, already_answered 는 낸 것으로 본다', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const handlers = {};
+    const had = globalThis.window;
+    globalThis.window = { addEventListener: (t, fn) => { handlers[t] = fn; }, removeEventListener: t => { delete handlers[t]; } };
+    try {
+        const el = fakeEl();
+        const sent = [];
+        let answeredOnServer = false;
+        const ctx = { lid: LID, call: (m, path, body) => {
+            if (m === 'GET') return Promise.resolve(answeredOnServer ? { answered: true, choice: 1 } : { answered: false });
+            sent.push(body);
+            // 첫 번째: 서버는 받았지만 응답이 끊김. 두 번째(다시 보냄): 이미 접수됨
+            if (sent.length === 1) { answeredOnServer = true; return Promise.reject(Object.assign(new Error('인터넷 연결을 확인해 주세요.'), { status: 0, code: 'network' })); }
+            return Promise.reject(Object.assign(new Error('이미 답했어요.'), { status: 409, code: 'already_answered' }));
+        } };
+        const poll = { kind: 'ox', question: 'q', status: 'open', shown: false, options: ['O', 'X'] };
+        const p = mountStudentPoll(el, ctx, 'pabcdefghijklmn', poll);
+        await new Promise(r => setImmediate(r));
+        el.fire('click', choiceTarget(1)); el.fire('click', submitTarget);
+        await new Promise(r => setImmediate(r));
+        assert.ok(el.innerHTML.includes('연결되면 같은 답을 다시 보낼게요'), '기다림 안내');
+        el.fire('click', submitTarget);   // 기다리는 동안 눌러도 보내지 않는다
+        assert.strictEqual(sent.length, 1);
+        assert.strictEqual(typeof handlers.online, 'function');
+        handlers.online();
+        for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+        assert.deepStrictEqual(sent, [{ choice: 1 }, { choice: 1 }], '같은 답을 한 번만 다시');
+        assert.ok(el.innerHTML.includes('답을 냈어요'), el.innerHTML);
+        assert.ok(el.innerHTML.includes('<b>X</b>'), '서버의 내 답');
+        p.destroy();
+    } finally { if (had === undefined) delete globalThis.window; else globalThis.window = had; }
+});
+
+test('U-D3-1: 다시 보내도 끊기면 오류 안내를 보이고 다시 누를 수 있다. 짧은 글은 내기 한 번으로 낸다', async () => {
+    const { mountStudentPoll } = await import('../public/polls.js');
+    const handlers = {};
+    const had = globalThis.window;
+    globalThis.window = { addEventListener: (t, fn) => { handlers[t] = fn; }, removeEventListener: t => { delete handlers[t]; } };
+    try {
+        const el = fakeEl();
+        let posts = 0;
+        const ctx = { lid: LID, call: m => m === 'GET' ? Promise.resolve({ answered: false }) : (posts++, Promise.reject(Object.assign(new Error('인터넷 연결을 확인해 주세요.'), { status: 0, code: 'network' }))) };
+        const p = mountStudentPoll(el, ctx, 'pabcdefghijklmn', { kind: 'ox', question: 'q', status: 'open', shown: false, options: ['O', 'X'] });
+        el.fire('click', choiceTarget(0)); el.fire('click', submitTarget);
+        await new Promise(r => setImmediate(r));
+        handlers.online();
+        for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+        assert.strictEqual(posts, 2, '처음 한 번과 다시 한 번');
+        assert.ok(el.innerHTML.includes('poll-err'), '오류 안내');
+        assert.ok(!el.innerHTML.includes('disabled'), '다시 누를 수 있음');
+        p.destroy();
+        // 짧은 글: 내기
+        const el2 = fakeEl();
+        const got = [];
+        el2.querySelector = () => ({ value: ' 분수 ', focus() {} });
+        mountStudentPoll(el2, { lid: LID, call: (m, path, body) => m === 'GET' ? Promise.resolve({ answered: false }) : (got.push(body), Promise.resolve({ ok: true })) }, 'pabcdefghijklmn', { kind: 'short', question: 'q', status: 'open', shown: false });
+        assert.ok(el2.innerHTML.includes('>내기<'));
+        el2.fire('submit', {});
+        await new Promise(r => setImmediate(r));
+        assert.deepStrictEqual(got, [{ text: '분수' }]);
+    } finally { if (had === undefined) delete globalThis.window; else globalThis.window = had; }
 });
 
 // ===== 초기 앱 E 줄: 준비와 출제 분리(아스트라 T03 D-T03-5), 감사 AUD-C L4, L5 =====

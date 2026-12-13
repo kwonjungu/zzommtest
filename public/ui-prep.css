@@ -1,0 +1,23 @@
+/* 화면 묶음: prep — 다음 수업 준비함(teacher.js prepView, runbar.js 준비 모드). 왼쪽 담은 내용, 가운데 미리 보기 */
+.lesson-body.prep-body { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.prep .contents { display: flex; position: static; width: auto; }
+.prep .lesson-bar { flex-wrap: nowrap; }
+.prep .lesson-bar .room-name { max-width: 220px; }
+.prep .prep-open { flex: none; }
+.prep .more-box .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.prep .content-main { justify-content: flex-start; }
+.prep .more-box .prep-back-narrow { display: none; }
+.prep-preview { flex: 1 1 0; min-height: 0; display: grid; place-items: center; padding: 16px; overflow: auto; background: var(--parch); }
+.prep-preview > img { max-width: 100%; max-height: 100%; object-fit: contain; background: var(--white); border: 1px solid var(--hair); }
+.prep-preview > p { max-width: 36ch; text-align: center; }
+.prep-q { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 40ch; padding: 24px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--white); text-align: center; font-size: var(--fs-h2); }
+.prep-q .ic { width: 40px; height: 40px; }
+
+/* 좁은 화면: 담은 내용 위, 미리 보기 아래 */
+@media (max-width: 833px) {
+  .lesson-body.prep-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 40%); }
+  .prep .contents { border-right: 0; border-bottom: 1px solid var(--hair); }
+  .prep .lesson-bar .room-name { display: none; }
+  .prep .lesson-bar .prep-back { display: none; }
+  .prep .more-box .prep-back-narrow { display: inline-flex; }
+}

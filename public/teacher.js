@@ -27,6 +27,7 @@ api.setRealtimeLost(() => {
     h('button', { class: 'btn-primary', type: 'button', onclick: () => location.reload() }, '다시 연결')));
 });
 api.setConsentHandler(() => {
+  if (openPrep) { try { openPrep.destroy(); } catch { /* 이미 정리됨 */ } openPrep = null; }
   if (openLesson) { try { openLesson.cleanup(); } catch { /* 이미 정리됨 */ } openLesson = null; }   // 수업 구독과 좌석표 타이머 정리(감사 3차 L1)
   try { api.classSignOut(); } catch { /* 이미 나감 */ }
   sessionStorage.removeItem('class_consent_pending');
@@ -125,6 +126,9 @@ function roomsView() {
         h('p', { class: 'small' }, `학생 ${r.seats}명 `, r.liveLid ? h('span', { class: 'live-tag' }, '수업 중') : null)),
       h('div', { class: 'room-acts' },
         h('button', { class: (main ? 'btn-primary' : 'btn-ghost') + ' room-open', type: 'button', onclick: () => startLesson(r) }, r.liveLid ? '수업으로 가기' : '수업 열기'),
+        // 다음 수업 준비함(U-D3-2): 수업을 열지 않았을 때만. 학생은 아무것도 못 본다
+        r.liveLid ? null : h('button', { class: 'btn-link room-prep', type: 'button', onclick: () => prepView(r) }, '수업 준비'),
+        r.liveLid ? null : h('button', { class: 'btn-link room-history', type: 'button', onclick: () => pastLessonsView(r) }, '지난 수업'),
         h('button', { class: 'btn-link', type: 'button', onclick: () => seatsView(r) }, '학생 코드 관리')));
   };
   show(h('section', { class: 'section stack measure' },
@@ -267,25 +271,95 @@ function seatsView(room, focusNo = 0) {
   btns[focusNo]?.focus();
 }
 
-// 6) 수업 열기와 수업 화면 틀
-async function startLesson(room) {
+// 끝난 수업 한 장 요약과 최근 30일 돌아보기. 학생별 답은 다시 펼치지 않는다.
+function lessonSummaryView(room, lid, onBack = roomsView) {
+  topRight(h('span', { class: 'muted' }, me?.name || ''), signOutBtn());
+  const body = h('div', { class: 'stack' }, h('p', { class: 'muted' }, '수업 결과를 모으고 있어요.'));
+  show(h('section', { class: 'section stack measure lesson-summary' },
+    h('div', { class: 'row row-between' }, h('h1', {}, '수업이 끝났어요'), h('button', { class: 'btn-plain', type: 'button', onclick: onBack }, '반 목록으로')),
+    h('p', { class: 'muted' }, room.name), body));
+  (async () => {
+    try {
+      const [activity, history] = await Promise.all([
+        api.activity(lid), api.teacherCall('GET', `/rooms/${encodeURIComponent(room.rid)}/lessons/recent`)
+      ]);
+      const row = (history.lessons || []).find(x => x.lid === lid);
+      const polls = activity.polls || [];
+      const responses = polls.reduce((n, p) => n + Object.keys(p.answers || {}).length, 0);
+      const studentsDrew = Object.values(activity.strokes || {}).filter(n => Number(n) > 0).length;
+      const detail = polls.length ? polls.map((p, i) => h('li', { class: 'lesson-summary-item' },
+        h('h2', {}, `질문 ${i + 1}: ${p.question}`),
+        h('p', {}, `응답 ${Object.keys(p.answers || {}).length}명`))) : [h('p', { class: 'muted' }, '이번 수업에는 질문이 없었어요.')];
+      if (!body.isConnected) return;
+      body.replaceChildren(
+        h('p', { class: 'big-note' }, row?.closedAt ? `${kstText(row.closedAt)}에 마쳤어요.` : '수업을 마쳤어요.'),
+        h('div', { class: 'lesson-summary-stats', role: 'group', 'aria-label': '수업 요약' },
+          h('p', {}, `질문 ${polls.length}개`), h('p', {}, `응답 ${responses}건`), h('p', {}, `그린 학생 ${studentsDrew}명`)),
+        h('p', { class: 'muted small' }, '학생별 답과 별명은 이 요약에 표시하지 않아요.'),
+        h('ol', { class: 'lesson-summary-list' }, ...detail),
+        h('button', { class: 'btn-primary', type: 'button', onclick: () => pastLessonsView(room) }, '지난 수업 돌아보기'));
+    } catch (e) { if (body.isConnected) body.replaceChildren(h('p', { class: 'error-text', role: 'alert' }, errText(e))); }
+  })();
+}
+
+function pastLessonsView(room) {
+  topRight(h('span', { class: 'muted' }, me?.name || ''), signOutBtn());
+  const list = h('ol', { class: 'lesson-history-list' }, h('li', { class: 'muted' }, '지난 수업을 불러오는 중이에요.'));
+  const back = () => roomsView();
+  show(h('section', { class: 'section stack measure' },
+    h('div', { class: 'row row-between' }, h('h1', {}, `${room.name} 지난 수업`), h('button', { class: 'btn-plain', type: 'button', onclick: back }, '반 목록으로')),
+    h('p', { class: 'muted' }, '최근 30일 동안 끝난 수업만 보여요. 읽기 전용이에요.'), list));
+  api.teacherCall('GET', `/rooms/${encodeURIComponent(room.rid)}/lessons/recent`).then(r => {
+    if (!list.isConnected) return;
+    list.replaceChildren(...(r.lessons || []).map(x => h('li', { class: 'lesson-history-item' },
+      h('span', {}, `${kstText(x.closedAt || x.openedAt)} 수업, ${x.page}쪽까지`),
+      h('button', { class: 'btn-plain', type: 'button', onclick: () => lessonSummaryView(room, x.lid, () => pastLessonsView(room)) }, '요약 보기'))));
+    if (!r.lessons?.length) list.replaceChildren(h('li', { class: 'muted' }, '최근 30일 동안 끝난 수업이 없어요.'));
+  }).catch(e => { if (list.isConnected) list.replaceChildren(h('li', { class: 'error-text', role: 'alert' }, errText(e))); });
+}
+
+// 6) 다음 수업 준비함(사용자 결정 U-D3-2): 수업을 열기 전에 수업 화면과 같은 방식(과목 탭, 내용 추가)으로 담아 둔다.
+// 서버는 lib/prep.js, 화면은 runbar.js 준비 모드. 수업을 열면 담은 것이 그 수업으로 들어오고 준비함은 비워진다(남겨 두기 선택)
+let openPrep = null;
+function prepView(room) {
+  topRight(h('span', { class: 'muted' }, me?.name || ''), signOutBtn());
+  const keep = h('input', { type: 'checkbox', id: 'prep-keep' });
+  const leave = () => { try { openPrep?.destroy(); } catch { /* 이미 정리됨 */ } openPrep = null; };
+  const open = h('button', { class: 'btn-primary prep-open', type: 'button', onclick: () => { const keepPrep = keep.checked; leave(); startLesson(room, { keepPrep }); } }, '수업 열기');
+  const toRooms = () => { leave(); roomsView(); };
+  // 좁은 화면에서는 '반 목록으로'를 더 보기 안으로 넣는다(ui-prep.css)
+  const more = h('details', { class: 'more' }, h('summary', { class: 'btn-plain' }, '더 보기'),
+    h('div', { class: 'more-box' }, h('label', { class: 'check', for: 'prep-keep' }, keep, h('span', {}, '준비함 남겨 두기')),
+      h('p', { class: 'muted small' }, '켜면 수업을 열어도 준비함이 그대로 남아요.'),
+      h('button', { class: 'btn-plain prep-back-narrow', type: 'button', onclick: toRooms }, '반 목록으로')));
+  const back = h('button', { class: 'btn-plain prep-back', type: 'button', onclick: toRooms }, '반 목록으로');
+  show(h('div', { class: 'lesson prep' },
+    h('div', { class: 'lesson-bar' }, h('strong', { class: 'room-name' }, `${room.name} 수업 준비`), h('div', { class: 'tabs-slot' }), back, more, open),
+    h('div', { class: 'lesson-body prep-body' }, h('aside', { class: 'contents', 'aria-label': '준비한 내용' }), h('div', { class: 'lesson-center' }))), { wide: true });
+  openPrep = mountRunBar({ lid: api.prepKey(room.rid), room, prep: true });
+}
+
+// 7) 수업 열기와 수업 화면 틀
+async function startLesson(room, { keepPrep = false } = {}) {
   show(h('section', { class: 'section center' }, h('p', { class: 'big-note' }, '수업을 여는 중…')));
   try { localStorage.setItem(LAST_ROOM, room.rid); } catch { /* 저장 못 해도 됨 */ }
   try {
     let lid = room.liveLid;
-    if (!lid) { const r = await api.openLesson(room.rid); lid = r.lid; room.liveLid = lid; }   // 이미 진행 중이면 그 수업(409 lesson_live)
+    // 이미 진행 중이면 그 수업(409 lesson_live). 새로 열면 서버가 준비함을 그 수업으로 옮긴다
+    const opened = r => { lid = r.lid; room.liveLid = lid; if (r.prep?.error) toastErr({ message: r.prep.message }); else if (r.prep?.moved) toast('준비한 내용을 가져왔어요.'); };
+    if (!lid) opened(await api.openLesson(room.rid, undefined, { keepPrep }));
     let entered = await api.teacherEnterRoom(room.rid, lid);
     // 목록에는 '수업 중'이었지만 이미 끝난 수업(닫지 않고 3시간이 지남)이면 끝난 화면에 가두지 않고 새 수업을 연다(감사 2차 N1)
     if (entered.review || entered.status === 'ended') {
       await api.classSignOut();
       room.liveLid = '';
       toast('지난 수업은 저절로 닫혔어요. 새 수업을 열어요.');
-      const r = await api.openLesson(room.rid); lid = r.lid; room.liveLid = lid;
+      opened(await api.openLesson(room.rid, undefined, { keepPrep }));
       entered = await api.teacherEnterRoom(room.rid, lid);
       if (entered.review || entered.status === 'ended') throw new Error('새 수업을 열지 못했어요. 잠시 뒤 다시 해 주세요.');
     }
     let run = null;
-    const lc = mountLesson({ role: 'teacher', room, lid, api, onExit: () => { try { run?.destroy(); } catch { /* 이미 정리됨 */ } openLesson = null; room.liveLid = ''; api.classSignOut(); roomsView(); } });
+    const lc = mountLesson({ role: 'teacher', room, lid, api, onExit: () => { try { run?.destroy(); } catch { /* 이미 정리됨 */ } openLesson = null; room.liveLid = ''; api.classSignOut(); lessonSummaryView(room, lid); } });
     run = mountRunBar({ lid, room });   // 초기 앱 핵심: 자료 올리기, 수업 순서, 이전과 다음, 질문 띄우기(docs/MVP.md)
     openLesson = { cleanup() { try { run?.destroy(); } catch { /* 무시 */ } lc.cleanup(); } };
   } catch (e) {
