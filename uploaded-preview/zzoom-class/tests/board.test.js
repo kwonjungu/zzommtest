@@ -1,0 +1,73 @@
+'use strict';
+// 판서 보내기 대기열(D-T01-3): 획을 그린 순간의 공개 범위, 쪽, 세대가 전송 끝까지 고정되는지. DOM 없이 draw.js 의 순수 부분만 시험한다.
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const load = () => import(pathToFileURL(path.join(__dirname, '..', 'public', 'draw.js')).href);
+
+// 손으로 돌리는 시계: schedule 은 할 일만 모아 두고 run() 으로 실행
+function manualClock() {
+    const jobs = [];
+    return { schedule: fn => { jobs.push(fn); return jobs.length; }, cancel: () => {}, async run() { while (jobs.length) await jobs.shift()(); } };
+}
+const stroke = (page, epoch, n) => ({ page, epoch, tool: 'pen', color: '#1d1d1f', w: 0.004, pts: [n / 10, 0.1, 0.5, n / 10 + 0.1, 0.2, 0.5] });
+
+test('takeBatch 는 앞에서부터 같은 범위 획만 묶는다', async () => {
+    const { takeBatch } = await load();
+    const q = [{ scope: 'mine' }, { scope: 'mine' }, { scope: 'shared' }, { scope: 'mine' }];
+    assert.deepStrictEqual(takeBatch(q).map(x => x.scope), ['mine', 'mine']);
+    assert.strictEqual(takeBatch(q, 1).length, 1);
+    assert.deepStrictEqual(takeBatch([]), []);
+});
+
+test('섞인 대기열은 범위별로 나눠 보내고, 각 묶음의 meta.scope 가 획의 범위와 같다', async () => {
+    const { createSendQueue } = await load();
+    const clock = manualClock(); const sent = [];
+    const sq = createSendQueue({ send: async (list, meta) => { sent.push({ scope: meta.scope, n: list.length }); }, ...clock });
+    sq.push({ tmp: 'a', s: stroke(1, 0, 1), scope: 'mine' });
+    sq.push({ tmp: 'b', s: stroke(1, 0, 2), scope: 'shared' });
+    sq.push({ tmp: 'c', s: stroke(1, 0, 3), scope: 'mine' });
+    await clock.run();
+    assert.deepStrictEqual(sent, [{ scope: 'mine', n: 1 }, { scope: 'shared', n: 1 }, { scope: 'mine', n: 1 }]);
+    assert.strictEqual(sq.pending(), 0);
+});
+
+test('전송이 끊긴 사이 모드가 바뀌어도 각자 획은 각자 범위로 간다(공개 전송 0건)', async () => {
+    const { createSendQueue } = await load();
+    const clock = manualClock(); const sent = []; let fails = 2;
+    let mode = 'mine';   // 화면의 지금 모드(바뀌어도 대기열은 따르지 않아야 한다)
+    const sq = createSendQueue({
+        send: async (list, meta) => {
+            if (fails-- > 0) throw Object.assign(new Error('net'), { retry: true });
+            sent.push({ scope: meta.scope, modeAtSend: mode, pages: list.map(s => s.page) });
+        }, ...clock
+    });
+    sq.push({ tmp: 'm1', s: stroke(3, 2, 1), scope: mode });
+    sq.push({ tmp: 'm2', s: stroke(3, 2, 2), scope: mode });
+    await clock.run().catch(() => {});        // 첫 시도 실패
+    mode = 'shared';                         // 교사가 함께 그리기로 바꿈
+    sq.push({ tmp: 's1', s: stroke(4, 0, 3), scope: mode });
+    await clock.run();
+    const leaked = sent.filter(x => x.scope === 'shared' && x.pages.includes(3));
+    assert.strictEqual(leaked.length, 0, '각자 획이 함께로 갔다');
+    assert.deepStrictEqual(sent.map(x => x.scope), ['mine', 'shared']);
+    assert.deepStrictEqual(sent[0].pages, [3, 3]);   // 그린 순간의 쪽 유지
+});
+
+test('재접속(오프라인) 동안 모아 둔 획도 그린 순간의 쪽과 세대 그대로 간다', async () => {
+    const { createSendQueue } = await load();
+    const clock = manualClock(); const sent = []; let online = false;
+    const sq = createSendQueue({ send: async list => { sent.push(...list); }, isOnline: () => online, ...clock });
+    sq.push({ tmp: 'x', s: stroke(2, 5, 1), scope: 'shared' });
+    await clock.run();
+    assert.strictEqual(sent.length, 0);
+    online = true; await sq.flush();
+    assert.deepStrictEqual(sent.map(s => [s.page, s.epoch]), [[2, 5]]);
+});
+
+test('범위 없는 항목은 받지 않는다', async () => {
+    const { createSendQueue } = await load();
+    const sq = createSendQueue({ send: async () => {}, ...manualClock() });
+    assert.throws(() => sq.push({ tmp: 'z', s: stroke(1, 0, 1) }));
+});

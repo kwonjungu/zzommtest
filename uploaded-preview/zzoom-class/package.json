@@ -1,0 +1,21 @@
+{
+  "name": "zzoom-class",
+  "version": "0.1.0",
+  "private": true,
+  "description": "쭘 수업 — 실시간 수업 소통과 모니터링 앱",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.41.1",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "fengari": "^0.1.5"
+  }
+}

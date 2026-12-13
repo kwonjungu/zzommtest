@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<!-- 바깥 통신을 모두 막는다. 그림은 data URL, 스크립트는 같은 폴더 파일만 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; img-src data:; style-src 'unsafe-inline'; connect-src 'none'">
+<title>3D 미로</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1d1d1f; touch-action: none;
+               font-family: Pretendard, system-ui, -apple-system, sans-serif; color: #fff; }
+  canvas { display: block; }
+  #hud { position: absolute; left: 12px; top: 10px; font-size: 20px; font-weight: 600; line-height: 1.4; }
+  #moves { display: block; font-weight: 400; font-size: 18px; }
+  #notice { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); background: rgba(0,0,0,.72);
+            padding: 16px 22px; border-radius: 18px; font-size: 20px; text-align: center; max-width: 80%; }
+  #pad { position: absolute; right: 16px; bottom: 44px; display: grid; grid-template-columns: repeat(3, 64px);
+         grid-template-rows: repeat(3, 64px); gap: 6px; }
+  #pad button { width: 64px; height: 64px; border-radius: 18px; border: 2px solid #fff; background: rgba(255,255,255,.12);
+                color: #fff; font-size: 28px; font-weight: 600; touch-action: none; }
+  #pad button:active { transform: scale(.95); }
+  #pad button:disabled { opacity: .35; }
+  #pad .up { grid-column: 2; grid-row: 1; } #pad .left { grid-column: 1; grid-row: 2; }
+  #pad .right { grid-column: 3; grid-row: 2; } #pad .down { grid-column: 2; grid-row: 3; }
+  #credit { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 10px; font-size: 12px; color: #cccccc;
+            background: rgba(0,0,0,.45); }
+  #credit b { font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="hud"><span id="level">1단계</span><span id="moves">움직일 수 있는 횟수 0</span></div>
+<div id="notice">문제를 맞히면 공을 움직일 수 있어요.</div>
+<div id="pad" aria-label="방향 단추">
+  <button class="up" data-dir="up" aria-label="위로">▲</button>
+  <button class="left" data-dir="left" aria-label="왼쪽으로">◀</button>
+  <button class="right" data-dir="right" aria-label="오른쪽으로">▶</button>
+  <button class="down" data-dir="down" aria-label="아래로">▼</button>
+</div>
+<div id="credit"><b>3D 미로</b>: Astray(wwwtyro, 퍼블릭 도메인, Unlicense) 원작을 쭘 수업에 맞게 고침. Three.js(MIT), Box2DWeb(zlib). 허가서는 이 폴더의 LICENSE, THIRD_PARTY.txt</div>
+<script src="Box2dWeb.min.js"></script>
+<script src="Three.js"></script>
+<script src="maze.js"></script>
+<script src="textures.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

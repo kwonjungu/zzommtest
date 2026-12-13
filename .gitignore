@@ -1,0 +1,8 @@
+node_modules/
+.vercel/
+.env*
+*.log
+
+.vercel
+.env*
+.playwright-mcp/

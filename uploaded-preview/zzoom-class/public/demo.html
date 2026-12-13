@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>쭘 수업 기능 미리보기</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .demo-wrap{max-width:1080px;margin:0 auto;padding:28px 24px 64px}.demo-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.demo-label{color:#526277;font-size:.9rem}.demo-tabs{display:flex;gap:8px}.demo-tabs button,.demo-action{min-height:48px}.demo-tabs button[aria-pressed="true"]{background:#1769d2;color:white}.demo-note{margin:18px 0;padding:12px 16px;border-radius:12px;background:#eef5ff;color:#294967}.demo-panel{margin-top:20px}.demo-form{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.demo-form .field{min-width:190px}.demo-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}.demo-code{padding:16px;border:1px dashed #aab6c4;border-radius:12px;text-align:center;background:white}.demo-code strong{display:block;font-size:1.35rem;letter-spacing:.08em;margin-top:8px}.demo-class{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px}.demo-board{min-height:390px;background:#fff;border:1px solid #dce3eb;border-radius:14px;position:relative;overflow:hidden;padding:14px}.demo-grid{position:absolute;inset:0;background-image:linear-gradient(#edf1f5 1px,transparent 1px),linear-gradient(90deg,#edf1f5 1px,transparent 1px);background-size:28px 28px;pointer-events:none}.demo-tools,.demo-seats{position:relative;z-index:1}.demo-tools{display:flex;gap:7px;flex-wrap:wrap}.demo-tools button{background:#fff}.demo-tools button[aria-pressed="true"]{outline:2px solid #1769d2}.demo-chalk{position:absolute;z-index:1;left:26%;top:42%;font-size:54px;color:#195fb8;transform:rotate(-8deg);user-select:none}.demo-seats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:16px}.demo-seat{padding:10px 8px;border:1px solid #dce3eb;border-radius:10px;background:white;text-align:center}.demo-seat span{display:block;color:#64748b;font-size:.85rem;margin-top:4px}.demo-chat{margin-top:16px;padding:14px;border-radius:12px;background:#f5f7fa}.demo-chat p{margin:5px 0}.demo-footer{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.demo-student{max-width:620px;margin:38px auto}.demo-code-input{font-size:1.2rem;letter-spacing:.08em;max-width:270px}.demo-status{min-height:1.5em;color:#526277}.demo-hidden{display:none!important}
+  @media(max-width:760px){.demo-wrap{padding:20px 16px 48px}.demo-class{grid-template-columns:1fr}.demo-board{min-height:310px}.demo-chalk{font-size:40px}}
+</style>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="/">쭘 수업</a><span class="demo-label">체험용 화면 · 입력한 내용은 저장되지 않아요</span></header>
+<main id="demo" class="demo-wrap"></main>
+<script>
+(() => {
+  const root = document.querySelector('#demo');
+  const h = (tag, attrs={}, ...children) => { const el=document.createElement(tag); for(const [k,v] of Object.entries(attrs)){ if(k==='class')el.className=v; else if(k.startsWith('on'))el.addEventListener(k.slice(2),v); else if(k==='text')el.textContent=v; else el.setAttribute(k,v); } for(const c of children.flat()) if(c) el.append(c.nodeType?c:document.createTextNode(c)); return el; };
+  const btn=(text,fn,cls='btn-primary')=>h('button',{type:'button',class:cls,onclick:fn},text);
+  const state={role:'teacher',room:'4학년 1반 수학',count:10,nick:'별빛',lesson:false,view:'home',tool:'손가락',hand:false,chat:[]};
+  function shell(){
+    const tabs=h('div',{class:'demo-tabs'},btn('교사 흐름',()=>{state.role='teacher';state.view=state.lesson?'lesson':'home';render();},'btn-plain'),btn('학생 흐름',()=>{state.role='student';state.view='student-code';render();},'btn-plain'));
+    tabs.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String((i===0)===(state.role==='teacher'))));
+    return h('div',{class:'demo-head'},h('div',{},h('h1',{},'쭘 수업'),h('p',{class:'demo-label'},'교사와 학생 화면 흐름 살펴보기')),tabs);
+  }
+  function createRoom(){
+    const name=h('input',{value:state.room,'aria-label':'반 이름'}), count=h('input',{type:'number',min:'1',max:'30',value:String(state.count),'aria-label':'학생 수'});
+    return h('section',{class:'section stack demo-panel'},h('h2',{},'첫 반을 만들어요'),h('p',{},'반 이름과 학생 수를 정하면 학생별 코드 카드가 준비돼요.'),h('div',{class:'demo-form'},h('div',{class:'field'},h('label',{},'반 이름'),name),h('div',{class:'field'},h('label',{},'학생 수 (최대 30명)'),count),btn('반 만들기',()=>{state.room=name.value.trim()||'우리 반';state.count=Math.max(1,Math.min(30,Number(count.value)||1));state.view='cards';render();})),h('p',{class:'demo-label'},'실제 앱에서는 먼저 개인정보 동의와 구글 로그인을 거칩니다.'));
+  }
+  function cards(){
+    const list=h('div',{class:'demo-cards'}); for(let i=1;i<=Math.min(state.count,6);i++) list.append(h('div',{class:'demo-code'},`${state.room} · ${i}번`,h('strong',{},`AB${String(i).padStart(2,'0')}·CD${String(i).padStart(2,'0')}`),h('span',{class:'demo-label'},'예시 코드 · QR 영역')));
+    if(state.count>6)list.append(h('div',{class:'demo-code'},`나머지 ${state.count-6}명`,h('span',{class:'demo-label'},'실제 화면에서는 전체 카드가 나와요')));
+    return h('section',{class:'section stack demo-panel'},h('h2',{},'학생 코드 카드'),h('p',{},'교사는 코드를 인쇄해 학생에게 나눠 줍니다. 실제 코드는 한 번만 표시돼요.'),list,h('div',{class:'demo-footer'},btn('인쇄 화면 보기',()=>window.print(),'btn-plain'),btn('수업 열기',()=>{state.lesson=true;state.view='lesson';render();})));
+  }
+  function lesson(){
+    const tools=['손가락','직선','화살표','사각형','원','삼각형'];
+    const toolrow=h('div',{class:'demo-tools'},tools.map(t=>{const b=btn(t,()=>{state.tool=t;render();},'btn-plain');b.setAttribute('aria-pressed',String(state.tool===t));return b;}));
+    const board=h('div',{class:'demo-board'},h('div',{class:'demo-grid'}),toolrow,h('div',{class:'demo-chalk'},state.tool==='손가락'?'△':state.tool==='원'?'◯':state.tool==='사각형'?'□':'↗'));
+    const seats=h('div',{class:'demo-seats'},Array.from({length:Math.min(state.count,8)},(_,i)=>h('div',{class:'demo-seat'},`${i+1}번 ${i===1?'질문이 있어요':i===4?'다시 접속':'참여 중'}`,h('span',{},i===1?'손들기':i===4?'연결 확인':'따라오는 중'))));
+    const side=h('aside',{class:'card stack'},h('h3',{},'학생 참여 현황'),seats,btn(state.hand?'손 내리기':'손들기',()=>{state.hand=!state.hand;render();},'btn-plain'),h('div',{class:'demo-chat'},h('strong',{},'반 채팅'),h('p',{},'2번: 선생님, 질문 있어요!'),h('p',{},'선생님: 좋아요, 같이 볼게요.')));
+    return h('section',{class:'section stack demo-panel'},h('div',{class:'row row-between'},h('div',{},h('h2',{},state.room),h('p',{class:'demo-label'},'수업 중 · 학생 '+state.count+'명')),btn('수업 닫기',()=>{state.lesson=false;state.view='home';render();},'btn-plain')),h('div',{class:'demo-class'},h('div',{},board,h('p',{class:'demo-label'},'도구를 눌러 칠판 모양을 바꿔 보세요. 실제 판서는 학생들과 실시간 공유됩니다.')),side),h('div',{class:'demo-footer'},btn('학생 화면으로 보기',()=>{state.role='student';state.view='student-code';render();},'btn-plain')));
+  }
+  function student(){
+    if(state.view==='student-code'){
+      const code=h('input',{class:'demo-code-input',placeholder:'ABCD-EFGH',value:'AB01-CD01','aria-label':'학생 코드'});
+      return h('section',{class:'section center demo-student'},h('h1',{},'내 코드를 넣어요'),h('p',{},'선생님이 나눠 준 카드의 코드를 입력합니다.'),code,h('div',{class:'demo-footer',style:'justify-content:center'},btn('들어가기',()=>{state.view='student-nick';render();})),h('p',{class:'demo-status'},'체험 화면이라 예시 코드로 진행돼요.'));
+    }
+    if(state.view==='student-nick'){
+      const nick=h('input',{value:state.nick,placeholder:'예: 별빛','aria-label':'별명'});
+      return h('section',{class:'section center demo-student'},h('h1',{},'별명을 지어요'),h('p',{},'친구들에게 보일 별명이며, 진짜 이름은 쓰지 않아요.'),nick,h('div',{class:'demo-footer',style:'justify-content:center'},btn('좋아요',()=>{state.nick=nick.value||'별빛';state.view=state.lesson?'student-lesson':'waiting';render();})),h('p',{class:'demo-status'},'별명 입력 후 선생님 수업을 기다립니다.'));
+    }
+    if(state.view==='waiting')return h('section',{class:'section center demo-student'},h('h1',{},state.nick+' 어서 와요'),h('p',{},'선생님이 수업을 열면 바로 시작돼요.'),btn('수업 화면 체험하기',()=>{state.view='student-lesson';render();}));
+    return h('section',{class:'section stack demo-panel'},h('div',{class:'row row-between'},h('div',{},h('h2',{},state.room+' · 학생 '+state.nick),h('p',{class:'demo-label'},'수업에 참여 중')),btn('나가기',()=>{state.view='student-code';render();},'btn-plain')),h('div',{class:'demo-class'},h('div',{},h('div',{class:'demo-board'},h('div',{class:'demo-grid'}),h('div',{class:'demo-tools'},'손가락 · 직선 · 원 · 도형')),h('p',{class:'demo-label'},'교사와 함께 그리거나 내 화면에서 그려 봅니다.')),h('aside',{class:'card stack'},h('h3',{},'수업 참여'),btn(state.hand?'손 내리기':'손들기',()=>{state.hand=!state.hand;render();},'btn-plain'),h('div',{class:'demo-chat'},h('strong',{},'반 채팅'),h('p',{},'선생님: 오늘은 도형을 함께 그려 볼게요.'),h('p',{},state.hand?'나: 손을 들었어요.':'나: 준비됐어요!')))));
+  }
+  function render(){root.replaceChildren(shell(),h('div',{class:'demo-note'},'체험용 시뮬레이션입니다. 실제 로그인, 저장, 학생 간 실시간 연결은 하지 않습니다.')); if(state.role==='student')root.append(student()); else root.append(state.view==='home'?createRoom():state.view==='cards'?cards():lesson());}
+  render();
+})();
+</script>
+</body>
+</html>
