@@ -74,13 +74,13 @@ test('다른 창에서 닫으면 그렇게 알리고, 닫기가 실패하면 다
     assert.deepStrictEqual(log, ['clean', '다른 창에서 수업을 닫았어요.', 'exit']);
 });
 
-// 공용 기기(R4-05): 수업이 끝나면 출입증을 지우고 다음 수업은 개인 코드로. 개인 기기 반만 그대로 기다린다
-test('수업이 끝난 뒤: 공용 기기는 출입증을 지우고 코드 화면, 개인 기기는 다음 수업 기다리기', async () => {
+// 사용자 결정 U-D4: 수업이 끝나도 기기에 저장된 출입증은 공용 기기에서도 그대로 두고 다음 수업을 기다린다
+test('수업이 끝난 뒤: 출입증이 있으면 기기 종류와 상관없이 다음 수업 기다리기, 없을 때만 코드 화면', async () => {
     const { afterEnded } = await load();
-    assert.strictEqual(afterEnded({ pass: 'x', personal: false }), 'code');
-    assert.strictEqual(afterEnded({ pass: 'x' }), 'code');
-    assert.strictEqual(afterEnded(null), 'code');
+    assert.strictEqual(afterEnded({ pass: 'x', personal: false }), 'wait');
     assert.strictEqual(afterEnded({ pass: 'x', personal: true }), 'wait');
+    assert.strictEqual(afterEnded(null), 'code');
+    assert.strictEqual(afterEnded({}), 'code');
 });
 test('다시 들어갈 때 앞 학생의 번호와 별명을 묻는 화면이 없다(같은 탭 새로 고침은 그대로 이어 들어간다)', () => {
     const src = require('node:fs').readFileSync(path.join(__dirname, '..', 'public', 'student.js'), 'utf8');

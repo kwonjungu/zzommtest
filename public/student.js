@@ -28,7 +28,8 @@ export function afterBlocked({ lid, live, last, now }) {
 // 인터넷이 끊긴 오류인가. 파일(모듈)을 못 받은 오류는 code 가 없고 글이 영어라 끊김으로 본다
 export const isNet = e => !e?.code || e.code === 'network';
 // 수업이 끝난 뒤 할 일: 개인 기기 반(personalDevices)만 다음 수업을 기다리고, 공용 기기는 출입증을 지우고 코드부터(R4-05)
-export const afterEnded = p => (p?.personal ? 'wait' : 'code');
+// 수업이 끝나도 이 기기에 저장된 출입증은 그대로 둔다(사용자 결정 U-D4, 2026-12-13: 공용 기기도 예외로 계속 쓴다). 출입증이 없을 때만 코드 화면
+export const afterEnded = p => (p?.pass ? 'wait' : 'code');
 
 // 수업 중 연결 살피기: paint('down') 끊김, paint('back') 다시 이어짐, paint('') 지움.
 // 끊긴 동안에만 probe 를 부르고, 화면이 안 보이면 부르지 않는다. 서버가 오류로라도 답하면 이어진 것이다

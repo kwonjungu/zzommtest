@@ -175,27 +175,18 @@ with sync_playwright() as pw:
     T.get_by_role('button', name='수업 닫기').click()
     for pg in (S, R, N):
         expect(pg.get_by_role('heading', name='수업이 끝났어요')).to_be_visible()
-    # R4-05: 공용 기기는 수업이 끝나면 출입증을 지운다. 새로 고쳐도 앞 학생으로 들어가지 않고, 다음 수업은 개인 코드로
-    assert S.evaluate("() => sessionStorage.getItem('class_pass') === null && localStorage.getItem('class_pass') === null"), '수업이 끝났는데 출입증이 남음'
-    assert not S.get_by_role('button', name='다음 수업 기다리기').count()
-    R.reload()
-    expect(R.get_by_role('heading', name='학생인가요, 선생님인가요?')).to_be_visible()
-    assert not R.get_by_text('바다').count()
-    ok('공용 기기는 수업이 끝나면 출입증을 지우고, 새로 고쳐도 앞 학생으로 들어가지 않는다')
-    S.get_by_role('button', name='내 코드 넣기').click()
-    S.get_by_label('내 코드 8자리').fill(codes[0])
-    S.get_by_role('button', name='들어가기').click()
+    # 사용자 결정 U-D4: 공용 기기도 출입증을 지우지 않는다. 그 학생으로 다음 수업을 기다린다
+    assert S.evaluate("() => (sessionStorage.getItem('class_pass') || localStorage.getItem('class_pass')) !== null"), '수업이 끝나자 출입증이 지워짐'
+    S.get_by_role('button', name='다음 수업 기다리기').click()
     expect(S.locator('.big-note')).to_contain_text('저절로 시작돼요')
-    ok('다음 수업은 개인 코드를 넣어 기다린다')
+    ok('수업이 끝나도 출입증은 남고 다음 수업을 기다린다')
     S.context.set_offline(True)
     expect(S.locator('.big-note')).to_contain_text('인터넷이 끊겼어요')
     sizes(S, '기다림끊김')
     S.context.set_offline(False)
     expect(S.locator('.big-note')).to_contain_text('저절로 시작돼요')
     ok('기다리다 끊기면 알리고, 이어지면 바로 다시 확인한다')
-    N.get_by_role('button', name='내 코드 넣기').click()
-    N.get_by_label('내 코드 8자리').fill(codes[2])
-    N.get_by_role('button', name='들어가기').click()
+    N.get_by_role('button', name='다음 수업 기다리기').click()
     expect(N.locator('.big-note')).to_contain_text('저절로 시작돼요')
     N.route('**/api/refresh', lambda r: r.fulfill(status=401, content_type='application/json', body='{"error":"pass_revoked","message":"x"}'))
     N.reload()
