@@ -1,0 +1,43 @@
+# 인수인계 (2026-12-13, 계정 전환 직전) — 다음 세션은 이것부터 읽는다
+
+## 한 줄 상태
+초기 앱은 운영 중(https://zzoom-class.vercel.app, 0c869db 이전 화면까지). 주 가지 feat/phase1 최신은 동의서 2판과 검토 고리 문서까지 푸시됨. 지금은 **검토 고리(감사 6 + 조언 5) 진행 중**이고, 퀴즈 화면과 게임은 별도 작업 폴더에 있어 아직 안 합쳤다.
+
+## 사용자 결정(오늘)
+- UI 기준: 직관성, 간결성. 보라 테마와 캐릭터 쭈미(하이러닝 분위기만 참고).
+- 과목 탭을 한 수업 안에 여러 개, 수업 내용은 쭘 회의 안건처럼 언제든 추가. 다른 과목 준비 중에도 학생 화면은 그대로, 「학생에게 띄우기」로만 바뀜.
+- 학생 풀이 동시 보기, 활동 결과 실시간, 퀴즈 결과 보기, 코스웨어(만들기-내주기-결과), 자동 문항 만들기 켜기 동의.
+- 동의서 2판: 맡기는 곳에 Upstage 추가(완료, 운영에는 아직 안 올림).
+- 퀴즈 출제 지침 q2: 쉬움 5 보통 4 도전 1, 생활 예시 허용(everyday 표시와 선생님 확인), 학생이 자주 하는 착각 보기, 다정한 '~해요' 풀이(lib/quiz-gen.js).
+- 게임: 블루킷 같은 실시간, 여러 종류, 개인전과 팀전, 땅따먹기. 재미와 UI 가 중요.
+- 비용: 일상 작업은 제미나이(agy)나 Codex gpt-6.2-sol, 가상 학생은 JEV(`jev ask`, state 는 영어만. 한국어는 http_400).
+- 낱말: '견주다' 대신 '비교하다'(전역 설정에 넣음).
+- 감사 고리를 유기적으로 계속 돌린다(사용자가 말하기 전에 할 일을 찾아서).
+
+## 작업 폴더(git worktree)
+| 폴더 | 가지 | 상태 | 다음 할 일 |
+|---|---|---|---|
+| zzoom-class | feat/phase1 | 감사 대상 고정(후보 974c2510f2be1d0c, 기준 b7133f1). 감사 중에는 고치지 않는다 | 감사 결과로 결함 고치기 |
+| zzoom-team-quizui | ui/quizui | 58c21a2 퀴즈 화면 완성. QUIZ-SERVER-TODO.md 를 Codex gpt-6.2-sol 이 처리 중(커밋 안 함) | 결과 확인, 시험, 커밋 → feat/phase1 에 합치기 → 수업 화면 「+ 내용 추가」에 퀴즈 연결, 학생 전달 길(수업 문서 step 에 퀴즈 회차) |
+| zzoom-team-game | ui/game | 095082a 엔진과 두 게임(방울배, 땅따먹기). 커밋 안 된 화면 파일 11개 진행 중 | 남은 파일 확인과 커밋, 제미나이 그림 끼우기, JEV 가상 학생 30명 시험(scripts/virtual-students.js), 합치기 |
+| zzoom-team-design | ui/design | 제미나이 그림. public/assets/theme(이미 주 가지에 들어감), public/assets/game(23종, 검사 통과, 아직 게임 폴더로 안 옮김) | 게임 팀이 가져가지 못했으면 직접 복사 |
+| zzoom-team-entry, -question, -quiz, -monitor | 끝나서 이미 합침 | 지워도 됨 |
+| zzoom-deploy | deploy-phase1 | 옛 배포용 | 무시 |
+
+## 검토 고리(docs/advisor/ORCH-D2.md)
+- 감사 보고서: docs/advisor/rounds/AUD-974c2510-r1-{A~F}.md. 끊겼으면 없는 역할만 새로 띄운다(.claude/agents/audit-*.md 를 읽게 한 general-purpose).
+- 조언 제안서: docs/advisor/rounds/ADV-d2-{teacher,learning,inclusion,tech,market}.md. 지금 teacher, learning, market 있음. 다 모이면 class-advise 3단계(합치기) → 아스트라 판정(codex exec -m gpt-6.3-astra -s read-only).
+- 장부: docs/advisor/audit-ledger.md 에 회차 기록. 같은 후보 2회 연속 전원 PASS 면 사용자에게 운영 배포를 묻는다.
+- 비슷한 서비스 조언 상위: 선생님 화면 끊겨도 학생 유지, 수업 끝 기록 한 장, "잘 모르겠어요" 단추, 풀이 둘 나란히.
+
+## 확인 방법
+- 단위 시험: `SKIP_EMULATOR=1 npm test`(약 280개, 마지막 277 통과 0 실패 1 건너뜀)
+- 화면 흐름: `node scripts/dev-fake.js 3310` 뒤 `python tests/mvp_e2e.py http://localhost:3310 <사진 폴더>`(26단계 통과)
+- 미리보기 배포: `vercel deploy --yes`, API 확인은 `vercel curl <주소>/api/...`. 운영은 `vercel deploy --prod --yes`(사용자 승인 뒤).
+- 바탕화면 쭘수업-배포.cmd 로 사용자가 직접 운영 배포 가능.
+
+## 주의
+- Vercel 함수: require 는 글자 그대로, public 의 ES 모듈을 서버에서 부르지 않는다(lib/shapes.js 는 scripts/build-shapes.js 로 만든 사본). tests/server.test.js 가 지킨다.
+- Storage 규칙 게시 완료(class/ 잠금, 되돌리기 98bd9ac9-...). AIroom storage.rules 는 feat/meeting 에만 반영됨.
+- plan, assets, drafts Firestore 규칙은 소스만 있고 게시 안 함(화면은 서버를 거쳐 읽음).
+- 사용 방법 쪽(public/help)은 옛 화면 기준이라 새 화면으로 다시 찍어야 함(일상 작업 → agy 나 gpt-6.2-sol).
