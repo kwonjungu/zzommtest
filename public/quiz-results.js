@@ -1,5 +1,6 @@
 // 선생님 전용 퀴즈 결과.
-//   mountQuizResults(el, { rid, qid, runId, api, live?, onAgain?, onBack? }) → { destroy() }
+//   mountQuizResults(el, { rid, qid, runId, api, live?, who?, onAgain?, onBack? }) → { destroy() }
+//   첫 화면은 문제별(별명 없음)이다. 교실 TV 에 떠 있을 수 있어 학생별 표는 '학생별로 보기'를 눌러야 편다. who 가 true 면 학생별부터 연다
 //   live 가 true 이거나 회차가 아직 열려 있으면 실시간으로 바뀐다. 화면에 보이는 동안만 듣는다.
 //   onAgain({ qid, title, count }) : '많이 틀린 문제만 다시 내기'로 새 꾸러미가 만들어졌을 때
 // 학생은 번호 차례로만 놓는다(점수로 줄 세우지 않음). 맞음, 틀림, 안 냄은 색과 기호 둘 다로 나타낸다.
@@ -38,10 +39,19 @@ export function hardOnes(run, students) {
   return perItem(run.count, students, run.mode).filter(r => r.n && !out.includes(r.idx) && r.ok / r.n < HARD).sort((a, b) => a.ok / a.n - b.ok / b.n).map(r => r.idx);
 }
 
-export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAgain, onBack }) {
+// 문제별 줄(별명 없음): 많이 틀린 것부터, 아무도 안 낸 문제와 뺀 문제는 뒤로
+export function itemLines(run, students, items) {
+  const voided = run.voided || [];
+  return perItem(run.count, students, run.mode).map(r => {
+    const out = voided.includes(r.idx);
+    return { idx: r.idx, q: items[r.idx]?.q || '', n: r.n, ok: r.ok, rate: r.n ? Math.round(r.ok / r.n * 100) : null, hard: !out && r.n > 0 && r.ok / r.n < HARD, out };
+  }).sort((a, b) => a.out - b.out || (a.rate ?? 101) - (b.rate ?? 101) || a.idx - b.idx);
+}
+
+export function mountQuizResults(el, { rid, qid, runId, api, live = false, who = false, onAgain, onBack }) {
   const root = h('section', { class: 'zq zq-res', 'aria-label': '퀴즈 결과' });
   el.replaceChildren(root);
-  let dead = false, quiz = null, run = null, students = [], seats = [], got = { quiz: false, run: false, st: false }, offs = [], on = false, offTimer = 0, pick = null, tallies = {}, tallyOn = true, seen = true, saved = null;
+  let dead = false, quiz = null, run = null, students = [], seats = [], got = { quiz: false, run: false, st: false }, offs = [], on = false, offTimer = 0, pick = null, cur = null, tallies = {}, tallyOn = true, seen = true, saved = null;
   const base = `class_rooms/${rid}/quizzes/${qid}`;
   root.append(h('p', { class: 'zq-hint' }, '결과를 불러오는 중…'));
   const open = () => run && (live || run.status === 'open');
@@ -75,10 +85,10 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
   // ---- 그리기. 표만 다시 그리고 고른 칸과 스크롤, 초점을 되살린다 ----
   let ui = null;
   function frame() {
-    ui = { rate: h('b'), done: h('b'), doneName: h('span'), state: h('span', { class: 'zq-chip' }), table: h('div', { class: 'zq-grid', tabindex: '0', role: 'region', 'aria-label': '학생마다 문제마다 결과' }), side: h('div', { class: 'zq-detail', 'aria-live': 'polite' }), again: btn('많이 틀린 문제만 다시 내기', again, 'btn-primary') };
+    ui = { rate: h('b'), done: h('b'), doneName: h('span'), state: h('span', { class: 'zq-chip' }), swap: btn('', () => { who = !who; pick = null; draw(); retap(ui.table, 'zq-rise'); }), legend: h('p', { class: 'zq-legend' }, h('span', {}, '선생님만 보는 표예요'), Object.entries(MARK).slice(0, 3).map(([k, [m, t]]) => h('span', {}, h('i', { class: 'zq-cell is-' + k, 'aria-hidden': 'true' }, m), t))), table: h('div', { role: 'region' }), side: h('div', { class: 'zq-detail', 'aria-live': 'polite' }), again: btn('많이 틀린 문제만 다시 내기', again, 'btn-primary') };
     root.replaceChildren(
       h('div', { class: 'zq-head' }, onBack && btn('뒤로', onBack), h('h2', {}, run.title || quiz?.title || '퀴즈'), ui.state, h('span', { class: 'spacer' }), ui.again),
-      h('div', { class: 'zq-stats' }, h('p', {}, h('span', {}, '반 정답률'), ui.rate), h('p', {}, ui.doneName, ui.done), h('p', { class: 'zq-legend' }, Object.entries(MARK).slice(0, 3).map(([k, [m, t]]) => h('span', {}, h('i', { class: 'zq-cell is-' + k, 'aria-hidden': 'true' }, m), t)))),
+      h('div', { class: 'zq-stats' }, h('p', {}, h('span', {}, '반 정답률'), ui.rate), h('p', {}, ui.doneName, ui.done), h('span', { class: 'spacer' }), ui.swap), ui.legend,
       h('div', { class: 'zq-split' }, ui.table, ui.side));
     focusTo(root.querySelector('h2'));
   }
@@ -94,6 +104,19 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
     ui.state.textContent = open() && run.status === 'open' ? (run.mode === 'live' ? '진행 중' : '푸는 중') : '끝남';
     const hard = hardOnes(run, students); ui.again.hidden = !hard.length || !onAgain;
     const keep = [ui.table.scrollLeft, ui.table.scrollTop], act = document.activeElement?.dataset?.k;
+    ui.swap.textContent = who ? '문제별로 보기' : '학생별로 보기'; ui.legend.hidden = !who;
+    ui.table.className = who ? 'zq-grid' : 'zq-lines'; ui.table.setAttribute('aria-label', who ? '학생마다 문제마다 결과' : '문제마다 결과');
+    if (who) ui.table.tabIndex = 0; else ui.table.removeAttribute('tabindex');
+    if (!who) {
+      const lines = itemLines(run, students, items);
+      cur = pick || (lines[0]?.n ? 'q' + lines[0].idx : null);   // 고르기 전에는 가장 많이 틀린 문제를 펴 둔다
+      ui.table.replaceChildren(h('ol', {}, lines.map(r => h('li', {}, h('button', { type: 'button', class: 'zq-line' + (r.hard ? ' is-hard' : ''), 'data-k': 'q' + r.idx, 'aria-pressed': String(cur === 'q' + r.idx), onclick: () => choose('q' + r.idx, true) },
+        h('b', { class: 'zq-no' }, r.idx + 1), h('span', { class: 'zq-line-q' }, r.q), h('span', { class: 'zq-line-n' }, r.out ? '점수에서 뺌' : r.n ? `${r.n}명 가운데 ${r.ok}명 맞음` : '낸 답 없음'),
+        h('span', { class: 'zq-meter', 'aria-hidden': 'true' }, h('i', { style: `transform:scaleX(${r.out ? 0 : (r.rate || 0) / 100})` })))))));
+      if (act) ui.table.querySelector(`[data-k="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
+      return side(rows, items, per, hard);
+    }
+    cur = pick;
     const head = h('tr', {}, h('th', { scope: 'col' }, '학생'), items.map((it, i) => h('th', { scope: 'col' }, h('button', { type: 'button', class: 'zq-hd', 'data-k': 'q' + i, 'aria-pressed': String(pick === 'q' + i), 'aria-label': `${i + 1}번 문제 자세히. ${per[i].n ? `${per[i].n}명 가운데 ${per[i].ok}명 맞음` : '낸 답 없음'}`, onclick: () => choose('q' + i) }, `${i + 1}`, h('small', {}, (run.voided || []).includes(i) ? '뺌' : per[i].n ? `${Math.round(per[i].ok / per[i].n * 100)}%` : '–')))));
     const body = rows.map(r => h('tr', {}, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'zq-hd zq-who', 'data-k': 's' + r.id, 'aria-pressed': String(pick === 's' + r.id), onclick: () => choose('s' + r.id) }, h('b', {}, r.no), h('span', {}, r.nick || '학생'))), r.cells.map((c, i) => { const k = kindOf(c, i); return h('td', {}, h('span', { class: 'zq-cell is-' + k, role: 'img', 'aria-label': MARK[k][1] }, MARK[k][0])); })));
     ui.table.replaceChildren(rows.length ? h('table', {}, h('thead', {}, head), h('tbody', {}, body)) : h('p', { class: 'zq-hint' }, '아직 들어온 학생이 없어요.'));
@@ -101,10 +124,10 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
     if (act) ui.table.querySelector(`[data-k="${CSS.escape(act)}"]`)?.focus({ preventScroll: true });
     side(rows, items, per, hard);
   }
-  function choose(k) { pick = pick === k ? null : k; draw(); retap(ui.side, 'zq-rise'); if (pick) ui.side.scrollIntoView({ block: 'nearest' }); }
+  function choose(k, stay) { pick = pick === k && !stay ? null : k; draw(); retap(ui.side, 'zq-rise'); if (pick) ui.side.scrollIntoView({ block: 'nearest' }); }
 
   function side(rows, items, per, hard) {
-    if (pick?.[0] === 'q') return itemSide(Number(pick.slice(1)), items, per);
+    if (cur?.[0] === 'q') return itemSide(Number(cur.slice(1)), items, per);
     if (pick?.[0] === 's') { const r = rows.find(x => 's' + x.id === pick); if (r) return whoSide(r, items); }
     // 아무것도 고르지 않았을 때: 다음에 할 일이 보이게 많이 틀린 문제부터
     ui.side.replaceChildren(...(hard.length
@@ -115,7 +138,7 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
     const it = items[i], p = per[i];
     let dist = run.mode === 'self' ? p.dist : tallies[i];
     const paint = () => {
-      const quiet = hush();
+      const quiet = hush() || (run.status === 'open' && !p.n);   // 다 같이 풀기에서 아직 안 연 문제의 정답도 가린다
       const rows = !quiet && dist && it.answer !== undefined ? distRows(it, it.answer, dist) : null, max = Math.max(1, ...(rows || []).map(r => r.n));
       const wrong = rows?.filter(r => !r.right && r.n).sort((a, b) => b.n - a.n)[0];
       ui.side.replaceChildren(...[
@@ -129,7 +152,7 @@ export function mountQuizResults(el, { rid, qid, runId, api, live = false, onAga
     paint();
     if (run.mode === 'live' && (it.type === 'mc' || it.type === 'ox') && !dist && tallyOn && p.n) {
       tallies[i] = null;
-      try { const t = await api.teacherCall('GET', `/rooms/${encodeURIComponent(rid)}/quizzes/${encodeURIComponent(qid)}/runs/${encodeURIComponent(runId)}/tally?idx=${i}`); tallies[i] = t.dist; if (!dead && pick === 'q' + i) { dist = t.dist; paint(); } }
+      try { const t = await api.teacherCall('GET', `/rooms/${encodeURIComponent(rid)}/quizzes/${encodeURIComponent(qid)}/runs/${encodeURIComponent(runId)}/tally?idx=${i}`); tallies[i] = t.dist; if (!dead && cur === 'q' + i) { dist = t.dist; paint(); } }
       catch (e) { if (e.status === 404) tallyOn = false; }
     }
   }

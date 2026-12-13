@@ -140,7 +140,7 @@ export function mountWordCards(el, { cards, kid = true, onDone } = {}) {
   let order = [...all], at = 0, dead = false, unbind = null, timer = 0;
 
   const tabs = canMatch && h('div', { class: 'zq-seg', role: 'group', 'aria-label': '낱말 카드 놀이' });
-  const tab = (name, fn) => { const b = h('button', { type: 'button', onclick: () => open(b, fn) }, name); tabs?.append(b); return b; };
+  const tab = (name, fn) => { const b = h('button', { type: 'button', onclick: () => open(b, fn) }, name); if (tabs) tabs.append(b); return b; };
   function open(b, fn) {
     for (const x of tabs ? tabs.children : []) x.setAttribute('aria-pressed', String(x === b));
     unbind?.(); unbind = null; clearTimeout(timer); fn();

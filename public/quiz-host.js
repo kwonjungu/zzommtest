@@ -28,9 +28,10 @@ export function topLine(item, rows) {
   return top.length > 1 ? `${top.slice(0, 3).map(name).join(', ')}에 똑같이 ${max}명씩 답했어요` : `${name(top[0])}에 가장 많이 답했어요. ${max}명`;
 }
 // 순위: 학생 결과 문서(번호, 점수)와 좌석 별명으로 위 5명. 결과를 못 읽으면 서버가 준 순위를 쓴다
+// 작은 반에서 꼴찌가 드러나지 않게 뒤쪽 두 명은 늘 뺀다(다섯 명 반이면 위 세 명까지)
 export function topFive(students, nicks, ranking) {
   const list = students?.length ? students.map(s => ({ nick: nicks[s.no] || '친구', score: Number(s.score) || 0 })) : (ranking || []).map(r => ({ nick: r.nick, score: r.score }));
-  const top = list.filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 5);
+  const top = list.filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, students?.length ? Math.max(1, Math.min(5, students.length - 2)) : 5);
   return top.map(x => ({ ...x, place: 1 + top.filter(y => y.score > x.score).length }));   // 점수가 같으면 같은 등수
 }
 // 문제마다 낸 수와 맞힌 수, (각자 풀기는) 고른 답 분포
@@ -210,7 +211,7 @@ export function mountQuizHost(el, { lid, rid, qid, runId = '', api, onEnd, onRun
     if (dead) return;
     listen.draw = null;
     const box = h('div', { class: 'zq-fill' }); paint('zq-cardsmode', box);
-    child = mountQuizResults(box, { rid, qid, runId, api, live: mode === 'self', onBack: () => { child?.destroy(); child = null; back(); } });
+    child = mountQuizResults(box, { rid, qid, runId, api, live: mode === 'self', who: true, onBack: () => { child?.destroy(); child = null; back(); } });
   });
   // ---- 끝난 뒤: 어려웠던 문제부터 ----
   function itemRows(live) {

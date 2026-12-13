@@ -232,8 +232,8 @@ export function mountQuizMaker(el, { lid, rid, api, qid = '', start = '', onDone
       body.append(h('div', { class: 'zq-choices' }, c.choices.map((_, i) => {
         const m = h('button', { type: 'button', class: 'zq-mark', 'aria-label': `보기 ${i + 1} 정답으로 고르기`, onclick: () => { if (!clean(c.choices[i])) { note('보기를 먼저 적어 주세요'); return f[`c${i}`].focus(); } c.ans = i; paint(); afterPick(); } });
         marks.push(m); f[`a${i}`] = m;
-        return h('div', { class: 'zq-choice' }, badge(i), field(`c${i}`, () => c.choices[i], v => { c.choices[i] = v; }, { max: 100, ph: i < 2 ? `보기 ${i + 1}` : `보기 ${i + 1} (없어도 돼요)`, label: `보기 ${i + 1}` }), m);
-      })));
+        return h('div', { class: 'zq-choice' }, badge(i), field(`c${i}`, () => c.choices[i], v => { c.choices[i] = v; }, { max: 100, ph: `보기 ${i + 1}`, label: `보기 ${i + 1}` }), m);
+      })), h('p', { class: 'zq-hint' }, '보기는 두 개만 적어도 돼요.'));
       paint();
     } else if (c.type === 'ox') {
       const bs = ['O', 'X'].map((v, i) => f[`o${i}`] = h('button', { type: 'button', class: 'zq-choice', 'aria-label': `정답 ${v}`, onclick: () => { c.ox = v; paint(); afterPick(); } }, h('span', { class: 'zq-choice-text' }, v), h('span', { class: 'zq-tags' })));

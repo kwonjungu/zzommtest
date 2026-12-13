@@ -97,7 +97,8 @@ export default {
         };
     },
     lane: v => `${v}칸`,
-    endText: r => r.empty ? '섬을 거의 다 물들였어요!' : '우리 반이 섬을 모두 물들였어요!',
+    // 실제로 물들인 만큼만 말한다(많이 남았는데 '거의 다'라고 하지 않게)
+    endText: r => !r.empty ? '우리 반이 섬을 모두 물들였어요!' : r.land && r.empty > r.land * .2 ? `우리 반이 땅 ${r.land - r.empty}칸을 물들였어요!` : '섬을 거의 다 물들였어요!',
     status: () => '',
 
     async turn(box, me, { send, sfx, live, game }) {

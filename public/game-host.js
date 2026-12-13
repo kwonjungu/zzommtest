@@ -70,7 +70,7 @@ export function mountGameHost(el, { lid, api, onEnd, items = null, title = '' })
         view = 'run'; evId = game.ev?.id ?? null; pastId = game.past?.id ?? null; hits = 0; calling = false; call.length = 0;
         const g = GAMES[game.kind], team = game.mode === 'team';
         root.innerHTML = `<div class="gh-run"><div class="gh-scene"><div class="gh-world"></div><div class="gh-boss" hidden><img src="${ART}boss.svg" alt="먹구름"><div class="gh-hp"><i></i></div><b></b></div><div class="gh-chip" hidden></div><div class="gh-say" role="status" hidden></div><div class="gh-pause" hidden><b>잠깐 멈췄어요</b></div></div>
-            <aside class="gh-side"><div class="gh-time" role="timer"></div><h2>${team ? '팀 점수' : '지금 앞선 다섯'}</h2><ol class="gh-rank"></ol><p class="gh-ok"></p>
+            <aside class="gh-side"><div class="gh-time" role="timer"></div><h2>${team ? '팀 점수' : '앞서가는 친구들'}</h2><ol class="gh-rank"></ol><p class="gh-ok"></p>
             <div class="gh-ctl"><button type="button" data-op="pause">멈춤</button><button type="button" data-op="add">1분 더</button><button type="button" data-op="end">끝내기</button><button type="button" data-op="sound" aria-label="소리"></button></div></aside></div>`;
         scene = g.host(root.querySelector('.gh-world'), { sfx, say });
         paintSound();
