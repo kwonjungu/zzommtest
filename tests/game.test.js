@@ -259,3 +259,17 @@ test('F2-2 학생 화면 다시 묻기: 3초에서 두 배씩 30초까지, 판�
     for (const e of [{ status: 503, code: 'redis_down' }, { status: 0, code: 'network' }, { status: 503, code: 'busy' }, { status: 500 }]) assert.strictEqual(m.giveUp(e), false);
     assert.strictEqual(m.giveUp({ status: 401, code: 'pass_revoked' }), true);
 });
+
+// ---- 작은 반: 위 다섯이 곧 반 전체가 되어 꼴찌와 0점이 TV 에 드러나지 않게(갈래 E) ----
+on('순위표는 뒤쪽 두 명을 늘 뺀다: 네 명 반이면 두 명, 시상대도 같다', { n: 4 }, async c => {
+    await c.open({ kind: 'land', mode: 'solo' });
+    for (let no = 1; no <= 4; no++) for (let k = 0; k < (no === 4 ? 1 : 2); k++) { await c.answer(no); await c.act(no, { pick: 'grow' }); }
+    c.clock.add(2000); await c.call(`/${c.gid}/tick`, {}, T1);
+    assert.strictEqual(c.board().top.length, 2); assert.ok(!c.board().top.some(t => t.nick === '별명4'), '꼴찌가 순위표에 없다');
+    await c.ctl({ op: 'end' }); assert.ok(c.game().result.top.length <= 2);
+});
+on('한 문제도 못 맞힌 학생은 시작 땅 점수가 있어도 순위표에 없다', { n: 4 }, async c => {
+    await c.open({ kind: 'land', mode: 'solo' });
+    c.clock.add(2000); await c.call(`/${c.gid}/tick`, {}, T1);
+    assert.deepStrictEqual(c.board().top, []);
+});
