@@ -268,3 +268,30 @@ test('문서 통째로 빼기: 그 문서 쪽만 빠지고, 지금 보여 주는
         assert.deepStrictEqual(g.assets.map(a => a.name).sort(), ['자료', '활동지'].sort());
     } finally { s.close(); }
 });
+
+test('과목 탭: 탭마다 내용을 넣고, 다른 과목 질문 아래에 앞 과목 자료가 남지 않으며, 지금 과목과 마지막 탭은 못 닫는다', async () => {
+    const s = await setup();
+    try {
+        let r = await edit(s, { op: 'add_pages', assetId: ASSET, pages: [1, 2], baseVer: 0 });
+        assert.deepStrictEqual(r.body.plan.tabs, [{ id: 't0', name: '수업' }]);
+        r = await edit(s, { op: 'rename_tab', id: 't0', name: '국어', baseVer: r.body.plan.ver });
+        assert.strictEqual((await edit(s, { op: 'remove_tab', id: 't0', baseVer: r.body.plan.ver })).body.error, 'last_tab');
+        r = await edit(s, { op: 'add_tab', name: '수학', baseVer: r.body.plan.ver });
+        const math = r.body.id;
+        r = await edit(s, { op: 'add_question', qid: 'qdraftaaaa1', tab: math, baseVer: r.body.plan.ver });
+        r = await edit(s, { op: 'add_pages', assetId: ASSET, pages: [3], tab: 't0', baseVer: r.body.plan.ver });
+        assert.deepStrictEqual(r.body.plan.items.map(x => x.tab), ['t0', 't0', 't0', math], '탭을 주면 그 탭 끝에');
+        r = await edit(s, { op: 'add_board', tab: math, baseVer: r.body.plan.ver });
+        const board = r.body.id, items = r.body.plan.items, q = items.find(x => x.kind === 'question');
+        assert.strictEqual(new Set(items.map(x => x.pageNo)).size, 5, '쪽 번호는 모두 다르다');
+        assert.strictEqual((await step(s, items[0].id, 0)).status, 200);
+        assert.strictEqual((await step(s, q.id, 1)).status, 200);
+        assert.strictEqual(s.lessonDoc().page, q.pageNo, '수학에서 보여 준 자료가 없으면 빈 쪽');
+        assert.strictEqual((await edit(s, { op: 'remove_tab', id: math, baseVer: r.body.plan.ver })).body.error, 'current_item');
+        assert.strictEqual((await step(s, board, 2)).status, 200);
+        assert.deepStrictEqual([s.lessonDoc().page, s.lessonDoc().revealed], [items.find(x => x.id === board).pageNo, [1]]);
+        assert.strictEqual((await step(s, items[0].id, 3)).status, 200);
+        r = await edit(s, { op: 'remove_tab', id: math, baseVer: r.body.plan.ver });
+        assert.deepStrictEqual([r.body.plan.tabs.map(x => x.name), r.body.plan.items.length], [['국어'], 3]);
+    } finally { s.close(); }
+});
