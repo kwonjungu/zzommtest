@@ -6,6 +6,7 @@ import { mountLesson } from './lesson.js';
 
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // 서버 lib/shared/util.js CODE_ABC 와 같게(0 O 1 I L 없음)
 const WAIT_POLL_MS = 30000;                       // 수업이 열리기를 기다릴 때 다시 묻는 간격(감사 3차 L5: 15초는 서명 낭비)
+const HINT = '카드에 적힌 8자리예요.';
 let waitTimer = null;
 let inLid = '';   // 지금 붙어 있는 수업(같은 수업에 두 번 붙지 않게)
 
@@ -25,9 +26,9 @@ function codeView(prefill = '', msg = '') {
     spellcheck: 'false', maxlength: '9', placeholder: 'ABCD-EFGH', 'aria-label': '내 코드 8자리' });
   inp.id = 'code-input';
   // 안내 줄: 빈칸과 자리 수 안내는 여기(조용히 읽힘), 틀린 글자는 칸 아래 오류(field-error, aria-invalid)로만 알린다
-  const note = h('p', { class: 'muted', ...(msg ? { role: 'alert' } : { 'aria-live': 'polite' }) }, msg || '8자리를 넣으면 들어가기 단추가 켜져요.');
+  const note = h('p', { class: 'muted', ...(msg ? { role: 'alert' } : { 'aria-live': 'polite' }) }, msg || HINT);
   let badShown = '';
-  const go = h('button', { class: 'btn-primary', type: 'button', disabled: true }, '들어가기');
+  const go = h('button', { class: 'btn-primary entry-go', type: 'button', disabled: true }, '들어가기');
   const set = v => {
     const c = clean(v).slice(0, 8);
     const bads = [...new Set([...c].filter(ch => !ABC.includes(ch)))];   // 틀린 글자를 모두(겹치면 한 번) 알린다(T02 C-T02-1)
@@ -35,24 +36,24 @@ function codeView(prefill = '', msg = '') {
     inp.value = fmt(c);
     go.disabled = c.length !== 8 || !!bad;
     if (bad) {
-      if (badShown !== bad) { badShown = bad; fieldError(inp, `${bads.map(ch => `'${ch}'`).join(', ')} 는 코드에 없는 글자예요. 카드를 다시 봐 주세요(숫자 0, 1 과 영어 O, I, L 은 쓰지 않아요).`); }
+      if (badShown !== bad) { badShown = bad; fieldError(inp, `코드에 없는 글자가 있어요: ${bads.join(', ')}. 카드를 다시 봐요.`); }
       note.textContent = '';
     } else {
       if (badShown) { badShown = ''; clearFieldError(inp); }
-      note.textContent = !c.length ? (msg || '8자리를 넣으면 들어가기 단추가 켜져요.') : (c.length < 8 ? `${8 - c.length}자리 더 넣어 주세요.` : (msg || ''));
+      note.textContent = !c.length ? (msg || HINT) : (c.length < 8 ? `${8 - c.length}자리 더 넣어요.` : (c === clean(prefill) && msg) || '이제 들어가기를 눌러요.');
     }
   };
   inp.addEventListener('input', () => set(inp.value));
   inp.addEventListener('paste', e => { e.preventDefault(); set((e.clipboardData || window.clipboardData).getData('text')); });
   inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !go.disabled) go.click(); });
   go.addEventListener('click', () => submitCode(clean(inp.value)));
-  show(h('section', { class: 'section center' },
+  show(h('section', { class: 'section center entry-kid' },
     h('h1', {}, '내 코드를 넣어요'),
-    h('p', {}, '선생님이 나눠 준 카드의 코드 8자리를 넣거나 QR을 찍어요.'),
-    inp, go, note,
+    note, inp, go,
     h('button', { class: 'btn-link', type: 'button', onclick: () => { location.href = '/'; } }, '처음으로')), { kid: true });
   set(prefill);
   inp.focus();
+  if (msg) inp.select();   // 틀린 코드는 남겨 두고 골라 둔다: 한 글자만 고치거나, 그대로 치면 새로 쓰인다
 }
 
 async function submitCode(code, nick) {
@@ -64,7 +65,7 @@ async function submitCode(code, nick) {
   } catch (e) {
     if (e.code === 'nick_required') return nickView(code);
     if (e.code === 'blocked') return blockedView(e.extra.until);
-    if (e.code === 'code_wrong' || e.status === 404 || e.status === 400) return codeView('', '코드가 맞지 않아요. 카드를 다시 확인해요.');
+    if (e.code === 'code_wrong' || e.status === 404 || e.status === 400) return codeView(code, '코드가 맞지 않아요. 카드를 보고 고쳐요.');
     if (e.status === 429) return codeView(code, '잠시 뒤에 다시 눌러 주세요.');
     if (e.code === 'realtime_failed' && api.loadPass()) return handleOut(e);   // 입장은 됐고 실시간 연결만 실패: 다시 들어가기
     return codeView(code, errText(e));
@@ -73,7 +74,7 @@ async function submitCode(code, nick) {
 
 function nickView(code) {
   const inp = h('input', { class: 'nick-input', type: 'text', maxlength: '10', placeholder: '예: 별빛', 'aria-label': '별명' });
-  const go = h('button', { class: 'btn-primary', type: 'button' }, '좋아요');
+  const go = h('button', { class: 'btn-primary entry-go', type: 'button' }, '들어가기');
   const run = () => {
     const n = inp.value.trim();
     if (!n) return fieldError(inp, '별명을 적어 주세요.');
@@ -82,11 +83,11 @@ function nickView(code) {
   };
   go.addEventListener('click', run);
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
-  show(h('section', { class: 'section center' },
+  show(h('section', { class: 'section center entry-kid' },
     h('h1', {}, '별명을 지어요'),
-    h('p', {}, '친구들에게 보일 별명이에요. 진짜 이름은 쓰지 않아요.'),
+    h('p', {}, '친구들도 봐요. 진짜 이름은 쓰지 않아요.'),
     inp, go,
-    h('p', { class: 'muted' }, '선생님은 내 번호와 별명, 들어와 있는지, 손들기, 그린 것을 볼 수 있어요. 함께 그린 것은 친구들도 봐요.')), { kid: true });
+    h('p', { class: 'muted entry-fine' }, '선생님은 내 번호와 별명, 들어와 있는지, 손들기, 그린 것을 볼 수 있어요. 함께 그린 것은 친구들도 봐요.')), { kid: true });
   inp.focus();
 }
 
@@ -104,10 +105,9 @@ function waitView() {
   stopWait();
   const p = api.loadPass();
   show(h('section', { class: 'section center' },
-    h('h1', {}, `${p?.nick || ''} 어서 와요`),
-    h('p', { class: 'big-note' }, '선생님이 수업을 열면 바로 시작돼요.'),
-    h('p', { class: 'muted' }, `${p?.no || ''}번으로 들어왔어요.`),
-    h('button', { class: 'btn-plain', type: 'button', onclick: leave }, '나가기')), { kid: true });
+    h('h1', {}, `${p?.no ? p.no + '번 ' : ''}${p?.nick || '친구'}, 어서 와요`),
+    h('p', { class: 'big-note' }, '그대로 기다려요. 수업이 열리면 저절로 시작돼요.'),
+    h('button', { class: 'btn-link', type: 'button', onclick: leave }, '나가기')), { kid: true });
   let asking = false;
   const ask = async () => {
     if (asking || document.hidden) return;   // 화면이 안 보이면 묻지 않는다(분당 10회 제한과 서명 비용)

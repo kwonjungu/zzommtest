@@ -2,23 +2,20 @@
 import { h, show, topRight } from './ui.js';
 import { loadPass } from './api.js';
 
+// 첫 화면: 큰 단추 두 개뿐. 낱말 하나(학생, 선생님)만 읽어도 고를 수 있게 한다.
 function home() {
   topRight();
-  show(h('section', { class: 'section' },
-    h('h1', {}, '쭘 수업'),
-    h('p', { class: 'muted' }, '선생님과 학생이 함께 그리고 이야기하는 실시간 수업'),
-    h('div', { class: 'choose' },
-      h('div', { class: 'card' },
-        h('h2', {}, '학생이에요'),
-        h('p', {}, '선생님이 나눠 준 코드 카드를 준비하세요.'),
-        h('button', { class: 'btn-primary btn-kid', type: 'button', onclick: () => go('student') }, '코드로 들어가기'),
-        h('p', {}, h('a', { class: 'help-link', href: '/help/student.html' }, '학생 사용 방법'))),
-      h('div', { class: 'card' },
-        h('h2', {}, '선생님이에요'),
-        h('p', {}, '구글 계정으로 로그인해 반을 만들고 수업을 엽니다.'),
-        h('button', { class: 'btn-ghost', type: 'button', onclick: () => go('teacher') }, '선생님으로 시작'),
-        h('p', {}, h('a', { class: 'help-link', href: '/help/teacher.html' }, '선생님 사용 방법')))
-    )));
+  const pick = (who, name, todo, cls) => {
+    const sub = h('span', { class: 'who-do' }, todo);
+    const b = h('button', { class: `who ${cls}`, type: 'button' }, h('span', { class: 'who-name' }, name), ' ', sub);
+    b.addEventListener('click', () => { b.disabled = true; sub.textContent = '여는 중…'; go(who); });   // 느린 무선망에서도 바로 반응이 보이게
+    return h('div', { class: 'who-box' }, b, h('a', { class: 'help-link who-help', href: `/help/${who}.html` }, `${name} 사용 방법`));
+  };
+  show(h('section', { class: 'section entry-home' },
+    h('h1', {}, '학생인가요, 선생님인가요?'),
+    h('div', { class: 'who-list' },
+      pick('student', '학생', '코드로 들어가기', 'btn-primary'),
+      pick('teacher', '선생님', '로그인하고 수업 열기', 'btn-ghost'))));
 }
 
 async function go(who, opts = {}) {
