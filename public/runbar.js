@@ -2,13 +2,15 @@
 // - 과목 탭을 누르면 선생님만 그 과목을 본다. 학생 화면은 「띄우기」를 눌러야 바뀐다(아스트라 D-D2-2).
 // - 수업 내용(문서, 질문, 빈 칠판)은 언제든 더한다. 이전과 다음은 학생이 보는 과목 안에서만 움직인다.
 // - 수업 문서(step, stepVer)는 듣고, 순서(plan, 교사만)는 서버에서 받는다. 데이터 모양은 lib/plan.js.
+// - 준비 모드(prep: true, 사용자 결정 U-D3-2): 수업을 열기 전 반의 다음 수업 준비함을 같은 화면으로 채운다. lid 자리에 api.prepKey(rid).
+//   학생에게 띄우기, 이전과 다음, 지금 질문, 퀴즈, TV 화면은 없고, 카드를 누르면 가운데에 미리 보기만 한다. 틀은 teacher.js 의 prepView.
 import { h, icon, toast, errText } from './ui.js';
 import * as api from './api.js';
 import { mountTeacherQuestion } from './teacher-question.js';
 
 const SUBJECTS = ['국어', '수학', '사회', '과학', '영어', '음악', '미술', '체육', '창체'];
 
-export function mountRunBar({ lid, room = {} }) {
+export function mountRunBar({ lid, room = {}, prep = false }) {
   const host = document.querySelector('.lesson');
   const find = c => host?.querySelector(c);
   if (!host || !find('.contents')) return { destroy() {} };
@@ -30,12 +32,17 @@ export function mountRunBar({ lid, room = {} }) {
   const ask = h('button', { class: 'btn-plain', type: 'button' }, '지금 질문');
   const showList = h('button', { class: 'btn-plain only-narrow', type: 'button', 'aria-pressed': 'false' }, '내용');
   const nav = h('div', { class: 'run-bar', role: 'toolbar', 'aria-label': '수업 진행' }, showList, h('span', { class: 'spacer' }), prev, where, next, h('span', { class: 'spacer' }), ask);
-  find('.lesson-center').append(nav);
   const qbox = h('section', { class: 'run-question', hidden: true, 'aria-label': '지금 질문' });
-  find('.side').prepend(qbox);
   const big = h('button', { class: 'btn-plain', type: 'button' }, 'TV 화면으로 크게');
   const small = h('button', { class: 'btn-plain big-exit', type: 'button' }, '원래대로');
-  find('.more-slot')?.append(big); nav.append(small);
+  // 준비 모드: 가운데는 고른 내용의 미리 보기(학생 화면과 상관없음)
+  const preview = h('div', { class: 'prep-preview', 'aria-live': 'polite' });
+  if (prep) find('.lesson-center').append(preview);
+  else {
+    find('.lesson-center').append(nav);
+    find('.side').prepend(qbox);
+    find('.more-slot')?.append(big); nav.append(small);
+  }
   const question = mountTeacherQuestion(qbox, { lid, api });
 
   // ---- 계산 ----
@@ -83,7 +90,8 @@ export function mountRunBar({ lid, room = {} }) {
     }
   }
   const tryEdit = async op => { try { return await edit(op); } catch (e) { toast(errText(e)); return null; } };
-  async function show(id) {   // 학생에게 띄우기
+  async function show(id) {   // 학생에게 띄우기(준비 모드는 미리 보기)
+    if (prep) { if (at(id) >= 0) { picked = id; draw(); } return; }
     if (busy || !id || id === lesson?.step?.id) return;
     busy = true; drawNav();
     try { const r = await api.step(lid, id, lesson?.stepVer || 0); if (lesson && r.stepVer > (lesson.stepVer || 0)) lesson = { ...lesson, step: r.step, stepVer: r.stepVer }; picked = ''; view = plan.items[at(id)]?.tab || view; }
@@ -109,7 +117,26 @@ export function mountRunBar({ lid, room = {} }) {
     const key = JSON.stringify([plan, view, picked, cur?.id, [...names], [...qtext]]);
     if (key === drawn) return;   // 같은 모양이면 그대로(누르는 중 초점이 사라지지 않게)
     drawn = key;
-    drawTabs(); drawList();
+    drawTabs(); drawList(); drawPreview();
+  }
+  // 준비 모드 가운데: 고른 쪽 그림, 질문 글, 빈 칠판
+  let previewKey = null, previewUrl = '';
+  async function drawPreview() {
+    if (!prep) return;
+    const it = plan.items[at(picked)] || null, k = it ? it.id : '';
+    if (k === previewKey) return;
+    previewKey = k;
+    if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = ''; }
+    if (!it) return preview.replaceChildren(h('p', { class: 'muted' }, plan.items.length ? '왼쪽에서 내용을 누르면 여기에 보여요.' : '수업에 쓸 문서와 질문을 미리 담아 두세요. 수업을 열면 그대로 들어와요.'));
+    if (it.kind === 'question') return preview.replaceChildren(h('div', { class: 'prep-q' }, icon('question'), h('p', {}, qtext.get(it.qid) || '질문')));
+    if (!it.assetId) return preview.replaceChildren(h('div', { class: 'prep-q' }, icon('board'), h('p', {}, it.name || '빈 칠판')));
+    preview.replaceChildren(h('p', { class: 'muted' }, '불러오는 중…'));
+    try {
+      const url = await api.pageImage(lid, it.pageNo);
+      if (previewKey !== k || dead) return URL.revokeObjectURL(url);
+      previewUrl = url;
+      preview.replaceChildren(h('img', { src: url, alt: title(it) }));
+    } catch (e) { if (previewKey === k) preview.replaceChildren(h('p', { class: 'muted' }, errText(e))); }
   }
   function drawNav() {
     const cur = now(), seq = cur ? inTab(cur.tab) : inTab(view), i = seq.indexOf(cur);
@@ -189,8 +216,8 @@ export function mountRunBar({ lid, room = {} }) {
   function addMenu() {
     openSheet(`「${tabName(view)}」에 추가`, h('div', { class: 'add-grid' },
       row('문서와 그림', openUpload, { ic: 'doc' }), row('질문', () => questionForm({ now: false }), { ic: 'question' }),
-      row('퀴즈', openQuiz, { ic: 'question' }),
-      row('퀴즈 게임', openGame, { ic: 'grid' }),
+      prep ? '' : row('퀴즈', openQuiz, { ic: 'question' }),
+      prep ? '' : row('퀴즈 게임', openGame, { ic: 'grid' }),
       row('빈 칠판', async () => { const r = await tryEdit({ op: 'add_board', tab: view }); if (r && !lesson?.step) show(r.id); }, { ic: 'board' })));
   }
   function cardMenu(cs, i) {
@@ -198,7 +225,7 @@ export function mountRunBar({ lid, room = {} }) {
     const order = to => { const a = cs.slice(); a.splice(i, 1); a.splice(to, 0, c); return tryEdit({ op: 'order', tab: view, ids: a.flatMap(x => x.items.map(y => y.id)) }); };
     openSheet(title(c.items[0]),
       h('div', { class: 'menu' },
-        on ? '' : row('학생에게 띄우기', () => show(lastIn(c).id), { cls: 'btn-primary' }),
+        on || prep ? '' : row('학생에게 띄우기', () => show(lastIn(c).id), { cls: 'btn-primary' }),
         row('이 뒤에 질문 넣기', () => questionForm({ after: on ? lesson.step.id : ids.at(-1) })),
         row('위로', () => order(i - 1), { off: i === 0 }), row('아래로', () => order(i + 1), { off: i === cs.length - 1 }),
         row('빼기', () => { if (window.confirm(`「${title(c.items[0])}」을(를) 뺄까요?`)) tryEdit({ op: 'remove_items', ids }); }, { cls: 'btn-warn', off: on })),
@@ -239,7 +266,7 @@ export function mountRunBar({ lid, room = {} }) {
       const { plan: p } = await edit({ op: 'add_pages', assetId: asset.assetId, pages: Array.from({ length: asset.pages }, (_, i) => i + 1), tab });
       if (!asset.left) closeSheet();
       if (!lesson?.step) await show(p.items.find(x => x.assetId === asset.assetId)?.id);
-      else toast('수업 내용에 넣었어요.');
+      if (prep || lesson?.step) toast(prep ? '준비함에 넣었어요.' : '수업 내용에 넣었어요.');
     } catch (e) { toast(errText(e)); }
   }
   async function fillLibrary(box, add) {   // 지난 수업 문서(30일 안, 내 모든 반)
@@ -313,31 +340,37 @@ export function mountRunBar({ lid, room = {} }) {
       qtext.set(qid, text);
       const { plan: p } = await edit({ op: 'add_question', qid, tab, ...(after ? { after } : {}) });
       closeSheet();
-      if (live) await show(p.items.find(x => x.qid === qid)?.id); else toast('수업 내용에 넣었어요.');
+      if (live) await show(p.items.find(x => x.qid === qid)?.id); else toast(prep ? '준비함에 넣었어요.' : '수업 내용에 넣었어요.');
+      if (prep) show(p.items.find(x => x.qid === qid)?.id);
     } });
   }
 
   // ---- 누르기 ----
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal: gone.signal });
-  on(prev, 'click', () => go(-1)); on(next, 'click', () => go(1)); on(addBtn, 'click', addMenu);
-  on(ask, 'click', () => questionForm({ now: true, after: lesson?.step?.id || '' }));
-  on(showList, 'click', () => { const v = host.classList.toggle('show-contents'); showList.setAttribute('aria-pressed', String(v)); });
+  on(addBtn, 'click', addMenu);
   // 크게 보기: TV 에는 자료만. 좌석표(별명)와 목록은 숨긴다
   const setBig = v => document.body.classList.toggle('big-view', v);
-  on(big, 'click', async () => { setBig(true); try { await document.documentElement.requestFullscreen?.(); } catch { /* 전체 화면이 안 되어도 크게는 보인다 */ } });
-  on(small, 'click', () => { setBig(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); });
-  on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) setBig(false); });
-  // 화살표와 PageUp, PageDown(발표 리모컨). 글을 적는 중이거나 창이 열려 있으면 건드리지 않는다
-  on(document, 'keydown', e => {
-    if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-    if (e.target.closest?.('input, textarea, select, [contenteditable], dialog') || document.querySelector('dialog[open]')) return;
-    const d = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
-    if (!d) return;
-    e.preventDefault();
-    if (!(d > 0 ? next : prev).disabled) go(d);
-  });
+  if (!prep) bindRun();
+  function bindRun() {   // 수업 진행 단추(준비 모드에는 없음)
+    on(prev, 'click', () => go(-1)); on(next, 'click', () => go(1));
+    on(ask, 'click', () => questionForm({ now: true, after: lesson?.step?.id || '' }));
+    on(showList, 'click', () => { const v = host.classList.toggle('show-contents'); showList.setAttribute('aria-pressed', String(v)); });
+    on(big, 'click', async () => { setBig(true); try { await document.documentElement.requestFullscreen?.(); } catch { /* 전체 화면이 안 되어도 크게는 보인다 */ } });
+    on(small, 'click', () => { setBig(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); });
+    on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) setBig(false); });
+    // 화살표와 PageUp, PageDown(발표 리모컨). 글을 적는 중이거나 창이 열려 있으면 건드리지 않는다
+    on(document, 'keydown', e => {
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (e.target.closest?.('input, textarea, select, [contenteditable], dialog') || document.querySelector('dialog[open]')) return;
+      const d = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      if (!(d > 0 ? next : prev).disabled) go(d);
+    });
+  }
 
   (async () => {
+    if (prep) { await loadPlan(); return draw(); }   // 준비함: 수업 문서가 없다
     try {
       const off = await api.watchDoc(`class_lessons/${lid}`, l => {
         if (!l || dead) return;
@@ -358,6 +391,7 @@ export function mountRunBar({ lid, room = {} }) {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       for (const off of offs) try { off?.(); } catch { /* 무시 */ }
       for (const u of thumbs.values()) Promise.resolve(u).then(x => URL.revokeObjectURL(x)).catch(() => {});
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
     }
   };
 }
