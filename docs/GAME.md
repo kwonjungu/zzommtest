@@ -105,7 +105,23 @@ const p = mountGamePlay(el, { lid, gid, sid, no, api });   // gid 를 비우면 
 - 화면에 public/ui-game.css 를 넣고, 서버 server.js mountApi 에 `require('./lib/game')` 를 더한다(이 팀은 기존 파일을 고치지 않아 아직 연결 안 함).
 - API: POST /api/lessons/:lid/games(열기), /games/:gid/control(start, pause, resume, add, end), /tick(선생님 화면이 2.6초 조용하면), /join, /answer, /act(학생).
 
-## 10. 확인 방법과 남은 일
+## 10. 30명 시험(2026-12-13, 4분 판)
+
+선생님 1명과 학생 1명은 브라우저(Playwright), 나머지 29명은 scripts/virtual-students.js(브라우저 없음, 실제 API).
+가상 학생은 성격 넷(꼼꼼함, 서두름, 찍기, 느림)을 섞고, 문제마다 맞힐지를 JEV 에 묻는다(영어 상태 한 줄만, 문제 글과 이름은 안 보냄). 생각 시간 1~12초가 끝난 뒤 2초 안에 답이 없으면 성격별 고정 확률로 정한다.
+
+| | 개인전 방울배 | 팀전(3팀) 땅따먹기 |
+|---|---|---|
+| 서버 호출(29명) | 1,876번 | 1,628번 |
+| 응답 시간 중앙값, 95%, 최대 | 8ms, 360ms, 1.4초 | 7ms, 221ms, 0.8초 |
+| 오류 | 없음(끝난 뒤 들어오기 409 ended 29번은 정상) | 없음(같음) |
+| 답(맞힘) | 841(339) | 1,006(425) |
+| JEV 판단에 쓰임 / 대신 정함 | 647 / 194 | 868 / 138 |
+| 결과 | 반이 달에 닿음, 화면 오류 0 | 잎팀 124, 달팀 102, 별팀 100칸 |
+
+JEV 한 번은 약 2.3초(윈도에서 python 시작 포함)라 생각 시간과 겹쳐 부른다. 대신 정한 것에는 동시에 12개가 이미 돌던 경우가 들어 있다. 응답 시간은 가짜 저장소 기준이라 실제 Firestore 와 Upstash 에서는 더 길다.
+
+## 11. 확인 방법과 남은 일
 
 - `node --test tests/game.test.js`(18개), `node scripts/sim-game.js 30 8`(비용과 점수 흐름), `node scripts/dev-game.js 3325` 뒤 /dev/host 와 /dev/play?no=1, /dev/bots 로 30명 흉내.
 - 남은 일: server.js 와 수업 화면에 연결, 출제 화면과 잇기, 실제 Firestore 구독에서 1.5초 모아 쓰기 체감 확인, 크롬북 성능(큰 화면 움직임 수), 30명 실제 수업 한 번.

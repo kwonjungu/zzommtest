@@ -115,7 +115,7 @@
 .gh-teams img { width: clamp(64px, 12vh, 110px); background: var(--white); border-radius: 50%; padding: 6px; } .gh-teams b { font-size: clamp(22px, 3.4vh, 34px); } .gh-teams span { font-size: clamp(26px, 4.4vh, 44px); font-weight: var(--w-strong); } .gh-teams .win { outline: 8px solid var(--white); }
 .gh-review { min-height: 0; overflow: auto; } .gh-review.none { align-self: center; text-align: center; } .gh-review h2 { font-size: clamp(20px, 2.8vh, 28px); margin: 0 0 10px; }
 .gh-review > div { background: var(--white); border-radius: var(--r-lg); padding: 12px 18px; margin-bottom: 10px; font-size: clamp(17px, 2.3vh, 22px); } .gh-review > div b { display: block; } .gh-review span { color: var(--ink-80); }
-.gh-endbtn { grid-column: 1 / -1; display: flex; gap: 14px; justify-content: center; } .gh-end .gh-err { grid-column: 1 / -1; text-align: center; }
+.gh-endbtn { position: relative; z-index: 21; grid-column: 1 / -1; display: flex; gap: 14px; justify-content: center; } .gh-end .gh-err { grid-column: 1 / -1; text-align: center; }
 
 /* ================= 학생 ================= */
 .gp { min-height: calc(100dvh - var(--topbar-h)); display: flex; flex-direction: column; background: var(--tint); font-size: var(--fs-kid); }
