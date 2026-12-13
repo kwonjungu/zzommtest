@@ -69,12 +69,12 @@ with sync_playwright() as pw:
             expect(T.locator('.mu-page')).to_have_count(3, timeout=60000)
             measure(T, '문서 올리기')
             T.locator('.mu-footer input').check(); T.get_by_role('button', name=re.compile('수업에 올리기')).click()
-            expect(T.locator('.content-card').first).to_be_visible(timeout=30000)  # 쪽마다 카드가 생길 수 있다
+            expect(T.locator('.content-card')).to_have_count(1, timeout=30000)
     with Step('질문 띄우고 답 받기'):
         T.get_by_role('button', name='지금 질문', exact=True).click()
         measure(T, '질문 만들기')
         T.get_by_label('질문', exact=True).fill('알았나요?'); T.get_by_label('보기 1').fill('네'); T.get_by_label('보기 2').fill('아니요'); T.get_by_role('button', name='지금 띄우기').click()
-        expect(S.locator('.poll-choice')).to_have_count(2)
+        expect(S.locator('.poll-choice')).to_have_count(3)  # 보기 둘과 '잘 모르겠어요'
         measure(S, '학생 질문', kid=True)
         S.locator('.poll-choice').first.click()
         sub = S.get_by_role('button', name=re.compile('내기'))
