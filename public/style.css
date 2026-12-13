@@ -461,3 +461,15 @@ table.seats-table td.actions, table.seats-table td.row { display: flex; flex-wra
 .doc-page[aria-current] { border: 2px solid var(--ink); font-weight: var(--w-strong); }
 
 .help-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--blue); }
+
+.board-canvas.erasing { cursor: cell; }
+.seat-menu { border: 0; border-radius: var(--r-lg); padding: 20px; min-width: 280px; }
+.seat-menu[open] { display: flex; flex-direction: column; gap: 10px; }
+.seat-menu h2 { margin: 0 0 4px; font-size: var(--fs-h3); }
+.seat-menu::backdrop { background: var(--scrim); }
+.lib h3 { font-size: var(--fs-body); margin: 16px 0 8px; }
+.lib-list { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 크게 보기(TV) */
+body.big-view .topbar, body.big-view .lesson-bar, body.big-view .side { display: none; }
+body.big-view .lesson { height: 100vh; height: 100dvh; }
+body.big-view .lesson-body { grid-template-columns: 1fr; }

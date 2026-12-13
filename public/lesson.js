@@ -27,7 +27,7 @@ const isRetry = e => !e || e.status === 0 || e.status >= 500 || e.code === 'netw
 // ---- 판서 ----
 async function mountBoard(el, ctx) {
   const D = await import('./draw.js');
-  const { PALETTE } = await import('./shapes.js');
+  const { PALETTE, shapePoints } = await import('./shapes.js');
   const { api, lid, role } = ctx;
   const isT = role === 'teacher';
   const canvas = h('canvas', { class: 'board-canvas' });
@@ -48,11 +48,16 @@ async function mountBoard(el, ctx) {
   // 늦게 도착해 서버가 받지 않은 획(409)의 안내. 묶음마다 뜨지 않게 짧은 시간에는 한 번만
   const LATE_NOTE = { wrong_mode: '선생님이 그리기 방식을 바꿨어요. 다시 그려 주세요.', wrong_page: '선생님이 다른 쪽으로 넘겼어요.' };
   let lastLateNote = 0;
+  const sent = [];            // 내가 이 화면에서 그린 선(되돌리기 차례)
+  const gone = new Set();     // 지우는 중이거나 지운 선: 구독이 알려 주기 전에 먼저 화면에서 뺀다
   const send = async (list, meta = {}) => {
     const body = { strokes: list, mine: meta.scope === 'mine' };
     try {
-      return isT ? await api.teacherPost(`/lessons/${encodeURIComponent(lid)}/strokes`, body)
+      const r = isT ? await api.teacherPost(`/lessons/${encodeURIComponent(lid)}/strokes`, body)
         : await api.studentCall('POST', `/lessons/${encodeURIComponent(lid)}/strokes`, body);
+      for (const [i, s] of (r.strokes || []).entries()) sent.push({ id: s.id, page: s.page, epoch: list[i]?.epoch || 0, mine: body.mine });
+      if (sent.length > 200) sent.splice(0, sent.length - 200);
+      return r;
     } catch (e) {
       // 지금 보는 쪽과 범위의 세대일 때만 맞춘다. 앞 쪽의 늦은 획이 거절된 값을 쓰면 지금 쪽 판서가 사라져 보인다
       const here = e.extra?.page === page && meta.scope === (mine ? 'mine' : 'shared');
@@ -70,8 +75,8 @@ async function mountBoard(el, ctx) {
     } });
 
   // 도구 막대: 펜 3색, 형광펜 3색, 도형 6종, 모눈, 채우기, 쪽 지우기
-  let cur = null;
-  const pick = (btn, t) => { cur?.setAttribute('aria-pressed', 'false'); btn.setAttribute('aria-pressed', 'true'); cur = btn; board.setTool(t); };
+  let cur = null, erasing = false;
+  const pick = (btn, t) => { erasing = false; canvas.classList.remove('erasing'); cur?.setAttribute('aria-pressed', 'false'); btn.setAttribute('aria-pressed', 'true'); cur = btn; board.setTool(t); };
   const tbtn = (label, t, swatch = '') => {   // swatch: 판서 팔레트 색(데이터라 색만 style 로)
     const b = h('button', { class: 'btn-plain tool' + (swatch ? ' tool-swatch' : ''), type: 'button', 'aria-pressed': 'false', title: label, ...(swatch ? { style: `color:${swatch}` } : {}) }, label);
     b.addEventListener('click', () => pick(b, t));
@@ -104,11 +109,67 @@ async function mountBoard(el, ctx) {
       }
     } catch (e) { toast(errText(e)); }
   });
+  // ---- 되돌리기와 지우개: 선생님은 아무 선이나, 학생은 자기 선만(서버도 다시 확인한다) ----
+  const me = isT ? 'T' : 'n' + ctx.no;
+  async function removeStroke(id) {
+    if (gone.has(id)) return;
+    gone.add(id); render();
+    const path = `/lessons/${encodeURIComponent(lid)}/strokes/${encodeURIComponent(id)}`;
+    try { if (isT) await api.teacherCall('DELETE', path); else await api.studentCall('DELETE', path + (mine ? '?mine=1' : '')); }
+    catch (e) { if (e.status !== 404) { gone.delete(id); render(); throw e; } }
+  }
+  const undoBtn = h('button', { class: 'btn-plain tool', type: 'button', title: '내가 그린 마지막 선을 지워요' }, '되돌리기');
+  let undoing = false;
+  undoBtn.addEventListener('click', async () => {
+    if (undoing) return;
+    undoing = true;
+    try {
+      if (board.pending()) { await board.flush(); for (let i = 0; i < 20 && board.pending(); i++) await new Promise(r => setTimeout(r, 100)); }   // 방금 그린 선이 저장된 뒤에
+      let i = sent.length - 1;
+      while (i >= 0 && !(sent[i].page === page && sent[i].epoch === epoch && sent[i].mine === mine && !gone.has(sent[i].id))) i--;
+      const id = i >= 0 ? sent.splice(i, 1)[0].id
+        : mainList.filter(s => s.by === me && (Number(s.epoch) || 0) === epoch && !gone.has(s.id)).sort((a, b) => (b.at || 0) - (a.at || 0))[0]?.id;   // 새로 고친 뒤
+      if (!id) { toast('이 쪽에 되돌릴 내 그림이 없어요.'); return; }
+      board.dropSent();
+      await removeStroke(id);
+    } catch (e) { toast(errText(e)); } finally { undoing = false; }
+  });
+  const eraseBtn = h('button', { class: 'btn-plain tool', type: 'button', 'aria-pressed': 'false', title: '선을 문지르면 그 선이 지워져요' }, '지우개');
+  eraseBtn.addEventListener('click', () => { pick(eraseBtn, {}); erasing = true; canvas.classList.add('erasing'); });
+  const near = (px, py, pts, a, lim) => {   // 점과 꺾은선 사이 거리(폭을 1로 본 길이)
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, y1] = pts[i], [x2, y2] = pts[i + 1] || pts[i], dx = x2 - x1, dy = (y2 - y1) * a, L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * a * dy) / L)) : 0;
+      if (Math.hypot(px - x1 - t * dx, (py - y1) * a - t * dy) < lim) return true;
+    }
+    return false;
+  };
+  const eraseAt = ev => {
+    const r = canvas.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height, a = board.getAspect(), lim = 12 / r.width;
+    for (const s of mainList) {
+      if ((Number(s.epoch) || 0) !== epoch || gone.has(s.id) || (!isT && s.by !== me)) continue;
+      let pts = [];
+      if (s.tool === 'shape') { pts = shapePoints(s, a); if (!['line', 'arrow'].includes(s.kind)) pts = [...pts, pts[0]]; }
+      else for (let i = 0; i + 1 < (s.pts || []).length; i += 3) pts.push([s.pts[i], s.pts[i + 1]]);
+      if (near(x, y, pts, a, lim + (Number(s.w) || 0) * (s.tool === 'hl' ? 1.5 : 0.5))) removeStroke(s.id).catch(e => toast(errText(e)));
+    }
+  };
+  // 지우개일 때는 판서판이 획을 시작하지 못하게 먼저 가로챈다
+  let rubbing = false;
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) wrap.addEventListener(type, ev => {
+    if (!erasing) return;
+    ev.stopPropagation();
+    if (!isT && lesson?.locks?.draw) return;
+    if (type === 'pointerdown') { rubbing = true; board.dropSent(); ev.preventDefault(); }
+    if (type === 'pointerup' || type === 'pointercancel') { rubbing = false; return; }
+    if (rubbing) eraseAt(ev);
+  }, true);
+
   // 도형과 모눈은 접어 둔다: 자료가 크게 보이는 것이 먼저(docs/MVP.md)
   const more = h('div', { class: 'tool-more', hidden: true }, ...shapeBtns, gridBtn, fillBtn);
   const moreBtn = h('button', { class: 'btn-plain tool', type: 'button', 'aria-expanded': 'false' }, '도형');
   moreBtn.addEventListener('click', () => { more.hidden = !more.hidden; moreBtn.setAttribute('aria-expanded', String(!more.hidden)); });
-  tools.append(...penBtns, ...hlBtns, moreBtn, clearBtn, lockNote, more);
+  tools.append(...penBtns, ...hlBtns, eraseBtn, undoBtn, moreBtn, clearBtn, lockNote, more);
   pick(penBtns[2], { tool: 'pen', color: PALETTE.pen[2], w: 0.004 });
   penBtns.forEach((b, i) => b.addEventListener('click', () => { shapeColor = PALETTE.pen[i]; }));   // 도형은 마지막에 고른 펜 색으로
 
@@ -116,7 +177,7 @@ async function mountBoard(el, ctx) {
     // 띄운 학생 판서(shown)는 띄운 그 쪽에서만 보인다(다른 쪽 자료 위에 겹치지 않게, C-T03-4). 세대는 지금 화면 세대로 맞춰 보인다
     const extra = shownList.filter(s => (Number(s.page) || 1) === page).map(s => ({ ...s, epoch }));
     // 옛 세대 선(쪽을 지운 뒤 아직 지워지는 중인 선)은 그리지 않는다(감사 4차 M1)
-    const cur = mainList.filter(s => (Number(s.epoch) || 0) === epoch);
+    const cur = mainList.filter(s => (Number(s.epoch) || 0) === epoch && !gone.has(s.id));
     board.setStrokes([...cur, ...extra]);
   }
   // 구독 번호를 견줘 늦게 도착한 해제 함수는 바로 부른다(감사 F-8: SDK 로드 중 쪽이 두 번 바뀌면 옛 구독이 수업 끝까지 남던 것)
@@ -222,8 +283,15 @@ async function mountSeats(el, ctx) {
   el.replaceChildren(head, grid);
   let people = {}, hands = [], nicks = {};
   const offs = [];
+  // 학생 화면은 저절로 따라오지만 쪽 소식은 1분에 한 번 온다. 쪽을 넘긴 뒤 새 소식이 오기 전에는 '다른 쪽'으로 세지 않는다
+  let pageNow = null, seenAtTurn = {};
+  function current() {
+    const p = ctx.lesson ? drawPage(ctx.lesson) : null;
+    if (p !== pageNow) { pageNow = p; seenAtTurn = Object.fromEntries(Object.entries(people).map(([no, d]) => [no, d.seenAt])); }
+    return Object.fromEntries(Object.entries(people).map(([no, d]) => [no, seenAtTurn[no] === d.seenAt ? { ...d, page: null } : d]));
+  }
   function draw() {
-    const { summary } = S.renderSeats(grid, { seats: Number(room.seats) || 0, people, hands, nicks, teacherPage: ctx.lesson ? drawPage(ctx.lesson) : null });
+    const { summary } = S.renderSeats(grid, { seats: Number(room.seats) || 0, people: current(), hands, nicks, teacherPage: ctx.lesson ? drawPage(ctx.lesson) : null });
     head.textContent = `접속 ${summary.online}명` + (summary.alerts ? `, 살펴볼 학생 ${summary.alerts}명` : '') + (summary.hands ? `, 손 ${summary.hands}명` : '');
   }
   const denied = (e, kind) => { if (kind === 'other') toast('좌석표 연결이 잠깐 끊겼어요.'); };
@@ -236,27 +304,23 @@ async function mountSeats(el, ctx) {
   }, denied));
   offs.push(ctx.onLesson(() => draw()));
   const tick = setInterval(draw, 15000);   // 90초 끊김 판정은 시간이 흐르며 바뀐다
-  // 칸을 누르면: 띄우기(각자 그리기 때), 내보내기
-  grid.addEventListener('click', async ev => {
+  // 칸을 누르면 할 일을 고르는 작은 창(누르자마자 내보내기를 묻지 않는다)
+  const menu = h('dialog', { class: 'seat-menu' });
+  el.append(menu);
+  grid.addEventListener('click', ev => {
     const b = ev.target.closest('[data-no]'); if (!b) return;
-    const no = Number(b.dataset.no), p = people[no];
-    const l = ctx.lesson || {};
-    if (l.mode === 'mine' && p?.sid) {
-      if (l.shownSid === p.sid) {
-        if (window.confirm(`${no}번 판서 띄우기를 내릴까요?`)) {
-          try { await api.hideStudent(lid); await api.lessonState(lid, { shownSid: '' }); } catch (e) { toast(errText(e)); }
-        }
-        return;
-      }
-      if (window.confirm(`${no}번 판서를 모두에게 띄울까요?`)) {
-        try { await api.showStudent(lid, p.sid, drawPage(l)); await api.lessonState(lid, { shownSid: p.sid }); }
-        catch (e) { toast(errText(e)); }
-        return;
-      }
-    }
-    if (window.confirm(`${no}번을 수업에서 바로 내보낼까요? 이 코드로는 24시간 동안 들어올 수 없어요.`)) {
-      try { await api.kickSeat(ctx.rid, no); toast(`${no}번을 내보냈어요.`); } catch (e) { toast(errText(e)); }
-    }
+    const no = Number(b.dataset.no), p = people[no], l = ctx.lesson || {}, shown = !!p?.sid && l.shownSid === p.sid;
+    const act = (label, cls, fn) => h('button', { class: cls, type: 'button', onclick: async () => { menu.close(); try { await fn(); } catch (e) { toast(errText(e)); } } }, label);
+    menu.replaceChildren(h('h2', {}, `${no}번 ${nicks[no] || ''}`),
+      l.mode !== 'mine' || !p?.sid ? '' : shown
+        ? act('판서 띄우기 내리기', 'btn-plain', async () => { await api.hideStudent(lid); await api.lessonState(lid, { shownSid: '' }); })
+        : act('이 학생 판서를 모두에게 띄우기', 'btn-primary', async () => { await api.showStudent(lid, p.sid, drawPage(l)); await api.lessonState(lid, { shownSid: p.sid }); }),
+      act('수업에서 내보내기', 'btn-warn', async () => {
+        if (!window.confirm(`${no}번을 수업에서 바로 내보낼까요? 이 코드로는 24시간 동안 들어올 수 없어요.`)) return;
+        await api.kickSeat(ctx.rid, no); toast(`${no}번을 내보냈어요.`);
+      }),
+      h('button', { class: 'btn-plain', type: 'button', onclick: () => menu.close() }, '닫기'));
+    menu.showModal();
   });
   draw();
   return { destroy() { clearInterval(tick); for (const off of offs) try { off?.(); } catch { /* 무시 */ } } };

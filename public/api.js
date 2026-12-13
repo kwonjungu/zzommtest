@@ -224,6 +224,8 @@ const L = lid => `/lessons/${enc(lid)}`;
 export const createAsset = (lid, { name, pages, kind }) => tcall('POST', `${L(lid)}/assets`, { name, pages, kind });
 export const uploadPage = async (lid, assetId, n, blob, thumb) => requestBlob('PUT', `${L(lid)}/assets/${enc(assetId)}/pages/${n}${thumb ? '?thumb=1' : ''}`, { blob, headers: await teacherHeaders() });
 export const finishAsset = (lid, assetId) => tcall('POST', `${L(lid)}/assets/${enc(assetId)}/done`, {});
+export const library = lid => tcall('GET', `${L(lid)}/library`);
+export const copyAsset = async (lid, fromLid, assetId) => request('POST', `${L(lid)}/assets/copy`, { body: { fromLid, assetId }, headers: await teacherHeaders(), timeout: 60000 });   // 쪽이 많으면 오래 걸린다
 export const planGet = lid => tcall('GET', `${L(lid)}/plan`);
 export const planEdit = (lid, op) => tcall('POST', `${L(lid)}/plan`, op);
 export const step = (lid, stepId, baseVer) => tcall('POST', `${L(lid)}/step`, { stepId, baseVer });

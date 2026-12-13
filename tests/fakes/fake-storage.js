@@ -12,6 +12,7 @@ function createFakeStorage() {
         setDown(v) { down = v; },
         async put(path, buf, contentType) { calls.put++; if (down) fail(); objects.set(assertClassPath(path), { buf: Buffer.from(buf), contentType }); },
         async get(path) { calls.get++; if (down) fail(); const o = objects.get(assertClassPath(path)); return o ? Buffer.from(o.buf) : null; },
+        async copy(from, to) { if (down) fail(); const o = objects.get(assertClassPath(from)); if (o) objects.set(assertClassPath(to), o); return !!o; },
         async remove(path) { calls.remove++; if (down) fail(); objects.delete(assertClassPath(path)); },
         async list(prefix, { pageToken, max = 500 } = {}) {
             calls.list++; if (down) fail();

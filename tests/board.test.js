@@ -238,7 +238,7 @@ const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(r => se
 const loadLesson = () => import(pathToFileURL(path.join(__dirname, '..', 'public', 'lesson.js')).href);
 function lessonDom({ width = 1000 } = {}) {
     class El {
-        constructor(tag) { this.tag = tag; this.kids = []; this.attrs = {}; this.on = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.dataset = {}; this.hidden = false; this.classList = { toggle() {}, contains: () => false }; }
+        constructor(tag) { this.tag = tag; this.kids = []; this.attrs = {}; this.on = {}; this.style = { setProperty(k, v) { this[k] = v; } }; this.dataset = {}; this.hidden = false; this.classList = { toggle() {}, add() {}, remove() {}, contains: () => false }; }
         setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'hidden') this.hidden = true; }
         getAttribute(k) { return this.attrs[k] ?? null; }
         hasAttribute(k) { return k in this.attrs; }

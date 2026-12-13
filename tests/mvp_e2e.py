@@ -60,6 +60,22 @@ with sync_playwright() as pw:
     n0 = S[0].evaluate("() => document.querySelector('.board-canvas').toDataURL().length"); S[0].wait_for_timeout(1500)
     n1 = S[0].evaluate("() => document.querySelector('.board-canvas').toDataURL().length"); print('    판서 전후 그림 크기', n0, n1)
     shot(S[0], '학생1-판서')
+    # 되돌리기, 지우개: 학생 화면에서도 사라지는지 저장된 선 수로 본다
+    lid = T.evaluate("async () => (await (await fetch('/dev/read?coll=class_lessons')).json()).docs.filter(d => d.data.status === 'live').sort((a, b) => b.data.openedAt - a.data.openedAt)[0].id")
+    count = lambda: T.evaluate("async l => (await (await fetch('/dev/read?coll=class_lessons/' + l + '/strokes')).json()).docs.length", lid)
+    def line(pg, y):
+        bb = pg.locator('.board-canvas').bounding_box(); pg.mouse.move(bb['x'] + bb['width'] * .3, bb['y'] + bb['height'] * y); pg.mouse.down(); pg.mouse.move(bb['x'] + bb['width'] * .7, bb['y'] + bb['height'] * y, steps=12); pg.mouse.up()
+    assert count() == 1; line(T, .8); T.get_by_role('button', name='되돌리기').click(); T.wait_for_timeout(1500); assert count() == 1, count(); ok('되돌리기: 방금 그린 선만 사라짐')
+    line(T, .85); line(S[0], .65); T.wait_for_timeout(1500); assert count() == 3, count()
+    def rub(pg, y):
+        pg.get_by_role('button', name='지우개').click(); bb = pg.locator('.board-canvas').bounding_box(); pg.mouse.move(bb['x'] + bb['width'] * .5, bb['y'] + bb['height'] * (y - .06)); pg.mouse.down(); pg.mouse.move(bb['x'] + bb['width'] * .5, bb['y'] + bb['height'] * (y + .06), steps=14); pg.mouse.up(); pg.wait_for_timeout(900)
+    rub(S[0], .85); assert count() == 3; ok('학생 지우개는 선생님 선을 못 지움')
+    rub(S[0], .65); assert count() == 2, count(); rub(T, .85); assert count() == 1, count(); ok('지우개: 자기 선, 선생님은 모두')
+    T.locator('.board-tools .tool').nth(2).click()
+    T.locator('body').press('ArrowRight'); expect(T.locator('.run-where')).to_contain_text('2 / 3쪽'); T.keyboard.press('PageUp'); expect(T.locator('.run-where')).to_contain_text('1 / 3쪽'); ok('화살표와 리모컨 키로 넘기기')
+    T.wait_for_timeout(800); assert '다른 쪽' not in T.locator('.side').inner_text(); ok('넘긴 직후 다른 쪽 표시 없음')
+    T.locator('.seat').nth(0).click(); expect(T.locator('.seat-menu')).to_be_visible(); shot(T, '교사-좌석메뉴'); T.locator('.seat-menu').get_by_role('button', name='닫기').click()
+    T.get_by_role('button', name='크게 보기').click(); T.wait_for_timeout(600); shot(T, '교사-크게'); T.get_by_role('button', name='원래대로').click()
     T.get_by_role('button', name='다음 ▶').click(); expect(T.locator('.run-where')).to_contain_text('2 / 3쪽')
     S[0].wait_for_function("() => { const p = document.querySelector('.board-canvas').getContext('2d').getImageData(5,5,1,1).data; return p[0] < 230 && p[2] > 240 }", timeout=8000); ok('다음을 누르면 학생도 2쪽')
     # 문서 두 개를 한꺼번에 더 넣고 왔다 갔다
@@ -101,5 +117,8 @@ with sync_playwright() as pw:
     T.reload(); T.get_by_role('button', name='수업으로 가기').click(); expect(T.locator('.run-where')).to_contain_text('3 / 3쪽', timeout=8000); expect(T.locator('.doc-tab').nth(1)).to_contain_text('읽기 자료'); ok('교사 새로 고침 뒤 이어 감')
     T.get_by_role('button', name='수업 닫기').click()
     for s in S: expect(s.get_by_role('heading', name='수업이 끝났어요')).to_be_visible(timeout=8000)
-    ok('수업 닫으면 학생 화면도 끝남'); b.close()
+    ok('수업 닫으면 학생 화면도 끝남')
+    T.get_by_role('button', name='수업 열기').click(); T.get_by_role('button', name='문서 넣기').click(); expect(T.locator('.lib-list .doc-tab')).to_have_count(3); shot(T, '교사-가져오기')
+    T.locator('.lib-list .doc-tab', has_text='읽기 자료').click(); expect(T.locator('.run-where')).to_contain_text('1 / 2쪽', timeout=15000)
+    T.wait_for_function("() => { const p = document.querySelector('.board-canvas').getContext('2d').getImageData(5,5,1,1).data; return p[0] > 240 && p[2] < 200 }", timeout=8000); ok('지난 수업 문서 가져오기'); b.close()
 print('콘솔 오류', len(errs)); [print('  ', e[:220]) for e in errs[:15]]

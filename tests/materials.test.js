@@ -107,3 +107,29 @@ test('쪽 그림을 동시에 올려도 받은 쪽 목록이 빠지지 않는다
     assert.deepStrictEqual(rs.map(r => r.status), Array(8).fill(200));
     assert.deepStrictEqual(s.fb.docs.get(`class_lessons/${s.lid}/assets/${aid}`).got, [1, 2, 3, 4, 5, 6, 7, 8]);
 }));
+
+test('지난 수업 문서: 내 것만 목록에 나오고 사본을 만든다. 남의 문서, 지워진 파일, 200쪽 초과는 거절하고 흔적을 남기지 않는다', run(async s => {
+    const put = async (pages) => {
+        const aid = await s.asset(pages), up = `/lessons/${s.lid}/assets/${aid}`;
+        for (let n = 1; n <= pages; n++) await s.call('PUT', `${up}/pages/${n}`, { img: webp(100 + n, 100) });
+        await s.call('POST', `${up}/done`, { body: {} }); return aid;
+    };
+    const old = s.lid, aid = await put(2);
+    await s.call('POST', `/lessons/${old}/close`, { body: {} });
+    const lid = (await s.call('POST', `/rooms/${RID}/lessons`)).body.lid;
+    const lib = (await s.call('GET', `/lessons/${lid}/library`)).body.docs;
+    assert.deepStrictEqual(lib.map(d => [d.lid, d.assetId, d.pages]), [[old, aid, 2]]);
+    const c = await s.call('POST', `/lessons/${lid}/assets/copy`, { body: { fromLid: old, assetId: aid } });
+    assert.strictEqual(c.status, 201);
+    assert.deepStrictEqual((await s.call('GET', `/lessons/${lid}/assets/${c.body.assetId}/pages/2`)).buf, webp(102, 100));
+    const other = (await s.call('POST', `/rooms/${RID2}/lessons`, { teacher: 'u9' })).body.lid;
+    assert.deepStrictEqual((await s.call('GET', `/lessons/${other}/library`, { teacher: 'u9' })).body.docs, []);
+    assert.strictEqual((await s.call('POST', `/lessons/${other}/assets/copy`, { teacher: 'u9', body: { fromLid: old, assetId: aid } })).status, 404);
+    s.storage.objects.delete(`class/${RID}/${old}/${aid}/p2.webp`);
+    const before = s.storage.objects.size;
+    assert.strictEqual((await s.call('POST', `/lessons/${lid}/assets/copy`, { body: { fromLid: old, assetId: aid } })).status, 404);
+    assert.strictEqual(s.storage.objects.size, before);
+    assert.strictEqual(s.fb.docs.get(`class_lessons/${lid}/assets/meta`).pages, 2);
+    s.fb.docs.set(`class_lessons/${lid}/assets/meta`, { pages: 199 });
+    assert.strictEqual((await s.call('POST', `/lessons/${lid}/assets/copy`, { body: { fromLid: old, assetId: aid } })).status, 409);
+}));

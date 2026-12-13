@@ -227,6 +227,8 @@ export function createBoard({ canvas, send, page = 1, epoch = 0, aspect = 0.75, 
         // 모드(함께, 각자)가 바뀌면 화면이 부른다: 진행 중 획을 취소하고 이전 범위의 임시 선을 화면에서 뺀다(보내는 중인 것은 그대로 간다)
         cancelStroke() { draft = null; draftScope = null; pointers.clear(); redraw(); },
         visibleLocal,
+        // 보낸 임시 선을 바로 치운다(되돌리기 때 잔상이 남지 않게). 아직 보내는 중이면 아무것도 안 한다
+        dropSent() { if (!sq.pending()) { local.clear(); redraw(); } },
         setGrid(on) { grid = !!on; redraw(); },
         setLocked(on) { locked = !!on; if (locked) { draft = null; draftScope = null; } redraw(); },
         pending: () => sq.pending(),
