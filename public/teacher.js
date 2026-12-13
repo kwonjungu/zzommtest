@@ -12,6 +12,11 @@ let rooms = [];
 let openLesson = null;     // 지금 열린 수업 화면(mountLesson 이 돌려준 { cleanup })
 
 // 동의 화면으로 보냈는지(그 뒤 catch 가 다른 화면으로 덮지 않게, 감사 3차 L1)
+// 오류 알림은 모양이 다른 알림으로(ui.js toast error)
+const toastErr = e => toast(errText(e), undefined, { error: true });
+// 누른 단추가 일하는 동안: 잠그고 글을 바꾼다. 돌려주는 함수를 부르면 원래대로
+const busyBtn = (b, text) => { const old = b.textContent; b.disabled = true; b.textContent = text; return () => { b.disabled = false; b.textContent = old; }; };
+const LAST_ROOM = 'class_last_room';   // 이 컴퓨터에서 마지막에 연 반(반 번호만). 그 반을 맨 위에 크게 둔다
 const isConsentErr = e => e && e.code === 'consent_required';
 
 // 동의서 판이 바뀌어 서버가 consent_required 를 주면 동의 단계로 돌린다(감사 2차 N3)
@@ -40,7 +45,7 @@ function consentStep(busy = false) {
     onAgree: async () => {
       consentStep(true);
       try { await api.googleSignIn(); }
-      catch (e) { toast(errText(e)); return consentStep(false); }   // 실패하면 다시 누를 수 있게
+      catch (e) { toastErr(e); return consentStep(false); }   // 실패하면 다시 누를 수 있게
       sessionStorage.setItem('class_consent_pending', String(CONSENT_VER));
       afterLogin();
     }
@@ -70,27 +75,26 @@ async function afterLogin() {
 function nameStep() {
   topRight(signOutBtn());
   const inp = h('input', { type: 'text', maxlength: '20', placeholder: '예: 3학년 2반 선생님', value: me?.name || '', 'aria-label': '화면 이름' });
-  const save = h('button', { class: 'btn-primary', type: 'button' }, '저장하고 계속');
+  const save = h('button', { class: 'btn-primary entry-go', type: 'button' }, '저장하고 계속');
   const run = async () => {
     const name = inp.value.trim();
     if (!name) return fieldError(inp, '화면 이름을 적어 주세요.');
     clearFieldError(inp);
-    save.disabled = true;
+    const back = busyBtn(save, '저장하는 중…');
     try {
       await api.teacherConsent(CONSENT_VER, name);
       sessionStorage.removeItem('class_consent_pending');
       me = { name, consentVer: CONSENT_VER };
       roomsView();
-    } catch (e) { toast(errText(e)); save.disabled = false; }
+    } catch (e) { toastErr(e); back(); }
   };
   save.addEventListener('click', run);
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !save.disabled) run(); });
   show(h('section', { class: 'section stack narrow' },
-    h('p', { class: 'muted small' }, '마지막 단계예요'),
-    h('h1', {}, '화면 이름'),
-    h('p', {}, '학생에게 보일 이름이에요. 실명이 아니어도 됩니다.'),
-    h('div', { class: 'field' }, h('label', {}, '화면 이름'), inp),
-    h('div', { class: 'row' }, save)));
+    h('h1', {}, '학생에게 뭐라고 보일까요?'),
+    h('p', {}, '실명이 아니어도 됩니다.'),
+    h('div', { class: 'field' }, inp),
+    save));
   inp.focus();
 }
 
@@ -99,133 +103,168 @@ function signOutBtn() {
 }
 
 // 3) 내 반 목록
-// 반이 없으면 '첫 반 만들기'가 화면의 주인공이고, 반이 있으면 목록이 주인공이며 만들기는 단추 뒤에 접어 둔다.
-// 반 카드의 주 단추는 '수업 열기' 하나(설계서 1-3: 수업 중 교사가 할 일은 수업 열기 단추 한 번).
-function roomsView({ openForm = false } = {}) {
+// 들어오자마자 할 일은 '수업 열기' 하나(설계서 1-3). 수업 중인 반, 없으면 마지막에 연 반을 맨 위에 크게 두고 그 단추만 주 단추로 한다.
+function roomsView() {
+  if (!rooms.length) return newRoomView({ first: true });
   topRight(h('span', { class: 'muted' }, me?.name || ''), signOutBtn());
-  const used = rooms.reduce((n, r) => n + (Number(r.seats) || 0), 0);
-  const left = MAX_STUDENTS - used;
-  const leave = h('section', { class: 'section' }, h('button', { class: 'btn-link small', type: 'button', onclick: leaveFlow }, '탈퇴(반과 반 자료, 동의 기록을 모두 지웁니다)'));
-  if (!rooms.length) {
-    return show(h('div', {},
-      h('section', { class: 'section stack narrow' },
-        h('h1', {}, '첫 반을 만들어요'),
-        h('p', {}, '반 이름과 학생 수만 넣으면 학생마다 코드 카드가 만들어져요.'),
-        newRoomForm(left, { first: true })),
-      leave));
-  }
-  const list = h('div', { class: 'grid' }, rooms.map(r => h('div', { class: 'card stack' },
-    h('h3', {}, r.name),
-    h('p', { class: 'muted small' }, `학생 ${r.seats}명`, r.liveLid ? h('span', { class: 'live-tag' }, '수업 중') : null),
+  const left = seatsLeft();
+  let last = '';
+  try { last = localStorage.getItem(LAST_ROOM) || ''; } catch { /* 없어도 됨 */ }
+  const top = rooms.find(r => r.liveLid) || rooms.find(r => r.rid === last) || rooms[0];
+  const card = r => {
+    const main = r === top;
+    return h('li', { class: 'room-card' + (main ? ' room-card--main' : '') },
+      h('div', { class: 'room-info' },
+        h('h2', {}, r.name),
+        h('p', { class: 'small' }, `학생 ${r.seats}명 `, r.liveLid ? h('span', { class: 'live-tag' }, '수업 중') : null)),
+      h('div', { class: 'room-acts' },
+        h('button', { class: (main ? 'btn-primary' : 'btn-ghost') + ' room-open', type: 'button', onclick: () => startLesson(r) }, r.liveLid ? '수업으로 가기' : '수업 열기'),
+        h('button', { class: 'btn-link', type: 'button', onclick: () => seatsView(r) }, '학생 코드 관리')));
+  };
+  show(h('section', { class: 'section stack measure' },
+    h('h1', {}, '내 반'),
+    h('ul', { class: 'room-list' }, card(top), rooms.filter(r => r !== top).map(card)),
     h('div', { class: 'row' },
-      h('button', { class: 'btn-primary', type: 'button', onclick: () => startLesson(r) }, r.liveLid ? '수업으로 가기' : '수업 열기'),
-      h('button', { class: 'btn-plain', type: 'button', onclick: () => seatsView(r) }, '학생 코드 관리')))));
-  const formBox = h('div', { class: 'stack', hidden: !openForm }, newRoomForm(left));
-  const toggle = h('button', { class: 'btn-ghost', type: 'button', disabled: left <= 0, 'aria-expanded': String(openForm) },
-    left <= 0 ? `학생 칸 ${MAX_STUDENTS}명을 모두 썼어요` : '새 반 만들기');
-  toggle.addEventListener('click', () => {
-    formBox.hidden = !formBox.hidden;
-    toggle.setAttribute('aria-expanded', String(!formBox.hidden));
-    if (!formBox.hidden) formBox.querySelector('input')?.focus();
-    else focusView();
-  });
-  show(h('div', {},
-    h('section', { class: 'section' },
-      h('div', { class: 'row row-between' }, h('h1', {}, '내 반'), h('span', { class: 'muted small' }, `학생 칸 ${used} / ${MAX_STUDENTS}`)),
-      list),
-    h('section', { class: 'section band stack' }, h('div', { class: 'row' }, toggle), formBox),
-    leave));
+      h('button', { class: 'btn-plain', type: 'button', disabled: left <= 0, onclick: () => newRoomView() }, '새 반 만들기'),
+      h('span', { class: 'muted small' }, left > 0 ? `학생 ${left}명까지 더 넣을 수 있어요.` : `학생 ${MAX_STUDENTS}명을 모두 썼어요.`)),
+    accountBox()));
 }
 
-function newRoomForm(left, { first = false } = {}) {
-  const name = h('input', { type: 'text', maxlength: '30', placeholder: '예: 4학년 1반 수학', 'aria-label': '반 이름' });
-  const seats = h('input', { class: 'input-short', type: 'number', min: '1', max: String(Math.max(1, left)), value: String(Math.min(24, Math.max(1, left))), 'aria-label': '학생 수' });
-  const make = h('button', { class: 'btn-primary', type: 'button', disabled: left <= 0 }, '반 만들기');
+const seatsLeft = () => MAX_STUDENTS - rooms.reduce((n, r) => n + (Number(r.seats) || 0), 0);
+
+// 탈퇴는 드물고 되돌릴 수 없어 접어 둔다
+function accountBox() {
+  return h('details', { class: 'entry-more' }, h('summary', {}, '계정 관리'),
+    h('p', { class: 'small' }, '탈퇴하면 반과 반 자료, 학생 기록, 동의 기록이 모두 지워져요.'),
+    h('button', { class: 'btn-warn', type: 'button', onclick: leaveFlow }, '탈퇴하기'));
+}
+
+function newRoomView({ first = false } = {}) {
+  topRight(h('span', { class: 'muted' }, me?.name || ''), signOutBtn());
+  const left = seatsLeft();
+  const name = h('input', { id: 'room-name', type: 'text', maxlength: '30', placeholder: '예: 4학년 1반 수학', 'aria-label': '반 이름' });
+  const seats = h('input', { id: 'room-seats', class: 'input-short', type: 'number', inputmode: 'numeric', min: '1', max: String(Math.max(1, left)), value: String(Math.min(24, Math.max(1, left))), 'aria-label': '학생 수' });
+  const make = h('button', { class: 'btn-primary entry-go', type: 'button' }, '반 만들기');
   make.addEventListener('click', async () => {
     const n = Math.floor(Number(seats.value));
     clearFieldError(name); clearFieldError(seats);
     if (!name.value.trim()) return fieldError(name, '반 이름을 적어 주세요.');
     if (!(n >= 1)) return fieldError(seats, '학생 수를 적어 주세요.');
-    if (n > left) return fieldError(seats, `학생은 모두 합해 ${MAX_STUDENTS}명까지예요. 지금 ${left}명 더 만들 수 있어요.`);
-    make.disabled = true;
+    if (n > left) return fieldError(seats, `지금은 ${left}명까지 넣을 수 있어요. 모든 반을 합해 ${MAX_STUDENTS}명까지예요.`);
+    const back = busyBtn(make, '만드는 중…');
     try {
       const r = await api.createRoom(name.value.trim(), n);
       rooms.push(r.room);
       cardsView(r.room, r.codes || [], true);
-    } catch (e) { toast(errText(e)); make.disabled = false; }
+    } catch (e) { toastErr(e); back(); }
   });
   name.addEventListener('keydown', e => { if (e.key === 'Enter') seats.focus(); });
   seats.addEventListener('keydown', e => { if (e.key === 'Enter' && !make.disabled) make.click(); });
-  return h('div', { class: 'stack' },
-    first ? null : h('h2', {}, '새 반 만들기'),
-    left <= 0 ? h('p', { class: 'muted' }, `학생 칸 ${MAX_STUDENTS}명을 모두 썼어요.`) : null,
-    h('div', { class: 'row' },
-      h('div', { class: 'field' }, h('label', {}, '반 이름'), name),
-      h('div', { class: 'field' }, h('label', {}, '학생 수'), seats)),
-    h('p', { class: 'muted small' }, '학생 이름은 받지 않아요. 번호마다 개인 코드가 만들어집니다.'),
-    h('div', { class: 'row' }, make));
+  show(h('section', { class: 'section stack narrow' },
+    h('h1', {}, first ? '첫 반을 만들어요' : '새 반 만들기'),
+    h('p', {}, '학생 이름은 받지 않아요. 번호마다 코드 카드가 나와요.'),
+    h('div', { class: 'field' }, h('label', { for: 'room-name' }, '반 이름'), name),
+    h('div', { class: 'field' }, h('label', { for: 'room-seats' }, '학생 수'), seats),
+    make,
+    first ? accountBox() : h('div', {}, h('button', { class: 'btn-link', type: 'button', onclick: () => roomsView() }, '반 목록으로'))));
+  name.focus();
 }
 
-// 4) 코드 카드: 코드 원문은 만들 때와 새로 뽑을 때 한 번만 받으므로 이 화면에서 바로 인쇄한다
+// 4) 코드 카드: 코드 원문은 만들 때와 새로 만들 때 한 번만 받으므로 이 화면에서 바로 인쇄한다
+// 창을 닫거나 새로 고치면 코드가 사라지므로, 이 화면이 떠 있는 동안은 브라우저도 한 번 묻는다.
+const holdPage = e => { e.preventDefault(); e.returnValue = ''; };
 function cardsView(room, codes, fresh) {
   topRight(h('span', { class: 'muted' }, me?.name || ''), signOutBtn());
+  window.addEventListener('beforeunload', holdPage);
+  const done = () => {
+    if (!window.confirm(fresh ? '인쇄하셨나요? 이 화면을 닫으면 코드를 다시 볼 수 없어요.' : '새 코드를 학생에게 주셨나요? 이 화면을 닫으면 코드를 다시 볼 수 없어요.')) return;
+    window.removeEventListener('beforeunload', holdPage);
+    if (fresh) roomsView(); else seatsView(room, codes[0]?.no);
+  };
   const cards = h('div', { class: 'cards' }, codes.map(({ no, code }) => {
     const raw = String(code).replace(/-/g, '');   // 서버는 'ABCD-EFGH' 로 준다
     const shown = raw.slice(0, 4) + '-' + raw.slice(4);
-    code = raw;
     return h('div', { class: 'code-card' },
       h('div', {}, h('div', { class: 'no' }, `${room.name} ${no}번`), h('div', { class: 'code' }, shown)),
-      h('div', { class: 'qr', html: qrSvg(joinUrl(code)) }),
-      h('div', { class: 'how' }, `쭘 수업(${location.host})에서 코드를 넣거나 QR 을 찍으세요. 다른 친구에게 보여 주지 마세요.`));
+      h('div', { class: 'qr', html: qrSvg(joinUrl(raw)) }),
+      h('div', { class: 'how' }, `${location.host} 에서 코드를 넣거나 QR을 찍어요. 다른 친구에게 보여 주지 않아요.`));
   }));
   show(h('div', {},
-    h('section', { class: 'section no-print stack' },
-      h('h1', {}, fresh ? '학생 코드 카드' : '새로 뽑은 코드'),
-      h('p', { class: 'big-note' }, '이 화면을 닫으면 코드를 다시 볼 수 없어요. 지금 인쇄해 주세요.'),
-      h('p', { class: 'muted' }, '잃어버린 카드는 학생 코드 관리에서 그 번호만 새로 뽑을 수 있어요.'),
+    h('section', { class: 'section no-print stack cards-head' },
+      h('h1', {}, fresh ? '코드 카드를 인쇄해요' : `${codes[0]?.no}번 새 코드`),
+      h('p', { class: 'big-note' }, '이 화면을 닫으면 코드를 다시 볼 수 없어요.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn-primary', type: 'button', onclick: () => window.print() }, '인쇄하기'),
-        h('button', { class: 'btn-ghost', type: 'button', onclick: () => { if (confirmLeaveCards()) roomsView(); } }, '인쇄했어요, 반 목록으로'))),
+        h('button', { class: 'btn-ghost', type: 'button', onclick: done }, fresh ? '인쇄했어요' : '학생에게 줬어요'))),
     cards));
 }
-function confirmLeaveCards() { return window.confirm('인쇄하셨나요? 이 화면을 닫으면 코드를 다시 볼 수 없어요.'); }
 
-// 5) 학생 코드 관리: 코드 새로 뽑기, 번호 넘기기, 내보내기, 막힘 풀기
-function seatsView(room) {
-  const rows = [];
+// 5) 학생 코드 관리: 번호판에서 번호를 누르면 그 번호의 할 일이 뜬다(번호마다 단추를 늘어놓지 않는다)
+const blockedUntil = new Map();   // 이 화면에서 내보낸 번호만 안다(`반:번호` → 풀리는 시각). 서버에 따로 묻지 않는다
+function seatsView(room, focusNo = 0) {
+  topRight(h('span', { class: 'muted' }, me?.name || ''), signOutBtn());
+  const until = no => { const t = blockedUntil.get(`${room.rid}:${no}`) || 0; return t > Date.now() ? t : 0; };
+  const box = h('dialog', { class: 'seat-dialog', 'aria-labelledby': 'seat-dialog-title' });
+  box.addEventListener('click', e => { if (e.target === box) box.close(); });   // 바깥을 누르면 닫힘. Esc 는 브라우저가 처리
+  const btns = [];
+  const paint = no => {
+    const b = btns[no], out = until(no);
+    b.replaceChildren(h('span', { class: 'seat-num' }, `${no}번`), ...(out ? [h('span', { class: 'seat-out' }, '내보냄')] : []));
+  };
+  const open = no => {
+    const out = until(no);
+    const act = (label, why, fn, cls = '') => {
+      const b = h('button', { class: `seat-act ${cls}`, type: 'button' }, h('span', { class: 'seat-act-name' }, label), ' ', h('span', { class: 'seat-act-why' }, why));
+      b.addEventListener('click', async () => {
+        const all = [...box.querySelectorAll('button')];
+        all.forEach(x => { x.disabled = true; });
+        try { if (await fn() === false) return; box.close(); }
+        catch (e) { box.close(); toastErr(e); }   // 알림은 창 아래에 깔리므로 창을 먼저 닫는다
+        finally { all.forEach(x => { x.disabled = false; }); }
+      });
+      return b;
+    };
+    const ask = text => window.confirm(text);
+    box.replaceChildren(...[
+      h('h2', { id: 'seat-dialog-title' }, `${no}번`),
+      out ? h('p', { class: 'small' }, `${kstText(out)}까지 들어올 수 없어요.`) : null,
+      act('새 코드 만들기', '카드를 잃어버렸을 때. 학생 기록은 이어져요.', async () => {
+        if (!ask(`${no}번 코드를 새로 만들까요? 옛 코드로는 더 들어올 수 없어요. 그 학생 기록은 이어집니다.`)) return false;
+        const r = await api.reissueCode(room.rid, no); cardsView(room, [{ no, code: r.code }], false);
+      }),
+      act('다른 학생에게 넘기기', '번호 주인이 바뀌었을 때. 앞 학생 기록은 안 보여요.', async () => {
+        if (!ask(`${no}번을 다른 학생에게 넘길까요? 새 학생은 앞 학생의 기록을 볼 수 없어요.`)) return false;
+        const r = await api.reassignSeat(room.rid, no); blockedUntil.delete(`${room.rid}:${no}`); cardsView(room, [{ no, code: r.code }], false);
+      }),
+      act('다시 들어오게 하기', '내보낸 학생을 24시간 전에 풀어 줘요.', async () => {
+        await api.unblockSeat(room.rid, no); blockedUntil.delete(`${room.rid}:${no}`); paint(no); toast(`${no}번이 다시 들어올 수 있어요.`);
+      }),
+      out ? null : act('내보내기', '바로 나가고 24시간 동안 못 들어와요.', async () => {   // 되돌리기 어려운 일이라 모양으로 구분
+        if (!ask(`${no}번을 바로 내보낼까요? 이 코드로는 24시간 동안 들어올 수 없어요.`)) return false;
+        const r = await api.kickSeat(room.rid, no);
+        if (r.blockedUntil) blockedUntil.set(`${room.rid}:${no}`, Number(r.blockedUntil));
+        paint(no); toast(`${no}번을 내보냈어요.`);
+      }, 'seat-act--warn'),
+      h('button', { class: 'btn-plain', type: 'button', onclick: () => box.close() }, '닫기')
+    ].filter(Boolean));
+    box.showModal();
+  };
   for (let no = 1; no <= room.seats; no++) {
-    const act = (label, fn, cls = 'btn-plain') => h('button', { class: cls, type: 'button', onclick: fn, 'aria-label': `${no}번 ${label}` }, label);
-    rows.push(h('tr', {},
-      h('th', { scope: 'row' }, `${no}번`),
-      h('td', { class: 'actions' },
-        act('코드 새로 뽑기', async () => {
-          if (!window.confirm(`${no}번 코드를 새로 뽑을까요? 옛 코드로는 더 들어올 수 없어요. 그 학생 기록은 이어집니다.`)) return;
-          try { const r = await api.reissueCode(room.rid, no); cardsView(room, [{ no, code: r.code }], false); } catch (e) { toast(errText(e)); }
-        }),
-        act('다른 학생에게 넘기기', async () => {
-          if (!window.confirm(`${no}번을 다른 학생에게 넘길까요? 새 학생은 앞 학생의 기록을 볼 수 없어요.`)) return;
-          try { const r = await api.reassignSeat(room.rid, no); cardsView(room, [{ no, code: r.code }], false); } catch (e) { toast(errText(e)); }
-        }),
-        act('내보내기', async () => {   // 되돌리기 어려운 일이라 btn-warn(모양으로 구분)
-          if (!window.confirm(`${no}번을 바로 내보낼까요? 이 코드로는 24시간 동안 들어올 수 없어요.`)) return;
-          try { const r = await api.kickSeat(room.rid, no); toast(`${no}번을 내보냈어요. ${r.blockedUntil ? kstText(r.blockedUntil) + '까지 막힘' : ''}`); } catch (e) { toast(errText(e)); }
-        }, 'btn-warn'),
-        act('막힘 풀기', async () => {
-          try { await api.unblockSeat(room.rid, no); toast(`${no}번 막힘을 풀었어요.`); } catch (e) { toast(errText(e)); }
-        }))));
+    btns[no] = h('button', { class: 'seat-pick', type: 'button', 'aria-haspopup': 'dialog', onclick: () => open(no) });
+    paint(no);
   }
-  show(h('section', { class: 'section stack' },
-    h('div', { class: 'row row-between' }, h('h1', {}, `${room.name} 학생 코드`), h('button', { class: 'btn-ghost', type: 'button', onclick: () => roomsView() }, '반 목록')),
-    h('p', { class: 'muted small' }, '코드를 잃어버렸으면 그 번호만 새로 뽑아요. 학생 기록은 그대로 이어집니다.'),
-    h('table', { class: 'plain seats-table' },
-      h('caption', { class: 'sr-only' }, `${room.name} 학생 번호별 코드 관리`),
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '번호'), h('th', { scope: 'col' }, '할 일'))),
-      h('tbody', {}, rows))));
+  show(h('section', { class: 'section stack measure' },
+    h('div', { class: 'row row-between' }, h('h1', {}, `${room.name} 학생 코드`), h('button', { class: 'btn-ghost', type: 'button', onclick: () => roomsView() }, '반 목록으로')),
+    h('p', {}, '번호를 누르면 할 일이 나와요.'),
+    h('div', { class: 'seat-grid', role: 'group', 'aria-label': '학생 번호' }, btns.slice(1)),
+    box));
+  btns[focusNo]?.focus();
 }
 
 // 6) 수업 열기와 수업 화면 틀
 async function startLesson(room) {
-  show(h('p', { class: 'muted' }, '수업을 여는 중…'));
+  show(h('section', { class: 'section center' }, h('p', { class: 'big-note' }, '수업을 여는 중…')));
+  try { localStorage.setItem(LAST_ROOM, room.rid); } catch { /* 저장 못 해도 됨 */ }
   try {
     let lid = room.liveLid;
     if (!lid) { const r = await api.openLesson(room.rid); lid = r.lid; room.liveLid = lid; }   // 이미 진행 중이면 그 수업(409 lesson_live)
@@ -245,13 +284,13 @@ async function startLesson(room) {
     openLesson = { cleanup() { try { run?.destroy(); } catch { /* 무시 */ } lc.cleanup(); } };
   } catch (e) {
     if (isConsentErr(e)) return;   // 처리기가 이미 동의 화면을 띄웠다. 반 목록으로 덮지 않는다(감사 3차 L1)
-    toast(errText(e)); roomsView();
+    toastErr(e); roomsView();
   }
 }
 
 async function leaveFlow() {
   if (!window.confirm('탈퇴하면 선생님의 반, 반 자료, 학생 기록, 동의 기록이 모두 지워지고 되돌릴 수 없어요. 탈퇴할까요?')) return;
-  try { await api.teacherLeave(); await api.googleSignOut(); location.href = '/'; } catch (e) { toast(errText(e)); }
+  try { await api.teacherLeave(); await api.googleSignOut(); location.href = '/'; } catch (e) { toastErr(e); }
 }
 
 function failView(e) {

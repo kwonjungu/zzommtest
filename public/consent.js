@@ -16,19 +16,20 @@ export const CONSENT_ROWS = [
 export function consentView({ onAgree, busy = false }) {
   // 단추를 disabled 로 막으면 키보드로 닿지 않아 왜 못 누르는지 들을 수 없다. 그래서 aria-disabled 로 두고, 누르면 까닭을 알린다.
   const box = h('input', { type: 'checkbox', id: 'consent-ok', 'aria-describedby': 'consent-note' });
-  const go = h('button', { class: 'btn-primary', type: 'button', 'aria-disabled': 'true', 'aria-describedby': 'consent-note' },
+  const go = h('button', { class: 'btn-primary entry-go', type: 'button', 'aria-disabled': 'true', 'aria-describedby': 'consent-note' },
     busy ? '로그인하는 중…' : 'Google 계정으로 로그인');
-  const note = h('p', { class: 'muted small', id: 'consent-note', 'aria-live': 'polite' }, '먼저 위 칸에 동의 표시를 해 주세요. 그래야 로그인할 수 있어요.');
+  const note = h('p', { class: 'consent-note small', id: 'consent-note', 'aria-live': 'polite' }, '위 칸에 동의 표시를 하면 로그인할 수 있어요.');
   const sync = () => {
     const ok = box.checked && !busy;
     go.setAttribute('aria-disabled', ok ? 'false' : 'true');
     go.classList.toggle('is-disabled', !ok);
-    note.textContent = busy ? '구글 로그인 창이 열려요. 잠시 기다려 주세요.' : box.checked ? '이제 로그인 단추를 누르면 돼요.' : '먼저 위 칸에 동의 표시를 해 주세요. 그래야 로그인할 수 있어요.';
+    note.textContent = busy ? '구글 로그인 창이 열려요. 잠시 기다려 주세요.' : box.checked ? '' : '위 칸에 동의 표시를 하면 로그인할 수 있어요.';
+    note.classList.remove('is-asked');
   };
   box.addEventListener('change', sync);
   go.addEventListener('click', () => {
     if (busy) return;
-    if (!box.checked) { note.textContent = '동의 표시를 해야 로그인할 수 있어요. 위 칸을 먼저 눌러 주세요.'; box.focus(); return; }
+    if (!box.checked) { note.textContent = '먼저 위 칸을 눌러 동의 표시를 해 주세요.'; note.classList.add('is-asked'); box.focus(); return; }
     onAgree();
   });
   sync();
@@ -37,13 +38,13 @@ export function consentView({ onAgree, busy = false }) {
     h('caption', { class: 'sr-only' }, '개인정보 수집과 이용 안내'),
     h('tbody', {}, CONSENT_ROWS.map(([k, v]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, v)))));
 
-  return h('section', { class: 'section stack measure' },
-    h('h1', {}, '선생님, 반을 만들기 전에'),
-    h('p', {}, '쭘 수업은 구글 계정으로 선생님을 확인합니다. 아래 개인정보 수집과 이용에 동의해 주세요(개인정보 보호법 제15조).'),
+  return h('section', { class: 'section stack measure consent' },
+    h('h1', {}, '선생님 로그인'),
+    h('p', {}, '구글 계정으로 선생님을 확인합니다. 아래 개인정보 수집과 이용에 동의해 주세요(개인정보 보호법 제15조).'),
     table,
     h('label', { class: 'check', for: 'consent-ok' }, box, h('span', {}, `위 내용을 읽었고 개인정보 수집과 이용에 동의합니다. (동의서 ${CONSENT_VER}판)`)),
-    h('div', { class: 'row' }, go),
+    go,
     note,
-    h('p', { class: 'muted small' }, '학생은 이름이나 이메일을 넣지 않습니다. 학생은 선생님이 나눠 준 개인 코드와 별명만 씁니다.')
+    h('p', { class: 'muted small' }, '학생은 이름이나 이메일 없이 개인 코드와 별명만 씁니다.')
   );
 }
