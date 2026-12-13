@@ -1,0 +1,43 @@
+/* 화면 묶음: 학생 풀이 보기(public/monitor.js). style.css 다음에 읽힌다. 색과 간격은 style.css 변수만 쓴다 */
+.mon { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--parch); color: var(--ink); overflow: hidden; }
+.mon[open] { display: flex; flex-direction: column; }
+.mon-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--white); border-bottom: 1px solid var(--hair); }
+.mon-bar h2 { margin: 0; font-size: var(--fs-h3); outline: none; }
+.mon-where, .mon-range { font-size: var(--fs-small); color: var(--ink-80); white-space: nowrap; }
+.mon-pager { display: flex; align-items: center; gap: var(--sp-2); }
+.mon-range { min-width: 8em; text-align: center; font-variant-numeric: tabular-nums; }
+.mon-tag { font-size: var(--fs-small); font-weight: var(--w-strong); white-space: nowrap; }
+.mon-note { position: absolute; left: 50%; bottom: var(--sp-6); transform: translateX(-50%); z-index: 1; max-width: 90vw; margin: 0; padding: var(--sp-3) var(--sp-5); border-radius: var(--r-pill); background: var(--ink); color: var(--white); font-size: var(--fs-small); }
+.mon-guide { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-4); padding: var(--sp-5); text-align: center; }
+
+/* 학생 수에 맞춰 칸을 키우고, 한 묶음은 늘 한 화면에 들어오게 한다 */
+.mon-grid { flex: 1; min-height: 0; display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); --c: 4; --r: 3; grid-template: repeat(var(--r), minmax(0, 1fr)) / repeat(var(--c), minmax(0, 1fr)); }
+.mon-grid[data-size="s"] { --c: 2; --r: 1; }
+.mon-grid[data-size="m"] { --c: 2; --r: 2; }
+.mon-grid[data-size="l"] { --c: 3; --r: 2; }
+.mon-grid[data-size="xl"] { --c: 3; --r: 3; }
+.mon-tile { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--sp-1); min-width: 0; min-height: 0; padding: var(--sp-1) var(--sp-2) var(--sp-2); background: var(--white); color: var(--ink); border: 1px solid var(--hair); border-radius: var(--r-sm); text-align: left; }
+.mon-tile:active { transform: none; }
+.mon-tile:hover { border-color: var(--ink-48); }
+.mon-tile:disabled { opacity: 1; background: var(--parch); color: var(--ink-80); }
+.mon-tile:disabled:hover { border-color: var(--hair); }
+.mon-tile:disabled .mon-paper { visibility: hidden; }
+.mon-tile--hand { border: 2px solid var(--ink); }
+.mon-head { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.mon-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--w-strong); }
+.mon-paper { position: relative; flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; container-type: size; }
+.mon-canvas { display: block; width: min(100cqw, calc(100cqh / var(--ar, .75))); background: var(--white); outline: 1px solid var(--hair); }
+.mon-empty { position: absolute; left: 50%; bottom: var(--sp-2); transform: translateX(-50%); padding: 2px var(--sp-3); border-radius: var(--r-pill); background: var(--white); color: var(--ink-80); font-size: var(--fs-small); white-space: nowrap; }
+.mon-empty:empty { display: none; }
+.mon-big { flex: 1; min-height: 0; display: flex; padding: var(--sp-3); }
+
+@media (max-aspect-ratio: 1) {
+  .mon-grid { --c: 3; --r: 4; }
+  .mon-grid[data-size="s"] { --c: 1; --r: 2; }
+  .mon-grid[data-size="l"] { --c: 2; --r: 3; }
+}
+@media (max-width: 640px) {
+  .mon-bar { padding: var(--sp-2); }
+  .mon-grid, .mon-grid[data-size] { --c: 2; grid-template-rows: none; grid-auto-rows: 190px; overflow: auto; }
+}
+@media print { .mon { display: none !important; } }   /* 학생 풀이는 인쇄하지 않는다 */
