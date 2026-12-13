@@ -4,6 +4,12 @@
 /* 화면이 바뀔 때 제목으로 옮기는 초점은 읽기 프로그램용이다. 누르는 곳이 아니므로 테두리를 그리지 않는다(입력 칸처럼 보였다) */
 h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus, .view:focus { outline: none; }
 
+/* 맨 위 이름과 본문으로 건너뛰기도 누르는 곳이다: 선생님 화면 44px, 학생 화면 56px 과 글씨 20px. 알림 글도 학생 화면은 20px */
+.skip, .brand { display: inline-flex; align-items: center; min-height: var(--tap); }
+body:has(> .view.kid) { --topbar-h: calc(var(--tap-kid) + var(--sp-1)); }
+body:has(> .view.kid) :is(.skip, .brand) { min-height: var(--tap-kid); font-size: var(--fs-kid); }
+body:has(> .view.kid) .toast { font-size: var(--fs-kid); }
+
 /* 낱말 가운데서 줄이 끊기지 않게 */
 .section { word-break: keep-all; overflow-wrap: anywhere; }
 
