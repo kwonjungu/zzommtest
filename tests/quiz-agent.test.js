@@ -205,3 +205,13 @@ test('R4 재확인: 숫자 답은 부호와 앞 0 없는 소수까지 값으로 
     const it = (answer) => ({ kind: 'short', question: '?', answer });
     assert.deepStrictEqual(A.compareAnswers([it('1'), it('5'), it('0.5'), it('1,000')], [{ no: 1, answer: '-1', sure: true }, { no: 2, answer: '.5', sure: true }, { no: 3, answer: '.5', sure: true }, { no: 4, answer: '1000', sure: true }]), [0, 1]);
 });
+
+test('R4-11: 낱말 짝이 섞이면 다시 푼 수만 말한다', run([
+    reply({ items: [OX, item({ kind: 'pair', question: '낱말과 뜻', choices: null, answer: null, pairs: [{ term: '뿌리', meaning: '물을 흡수' }, { term: '잎', meaning: '양분을 만듦' }, { term: '줄기', meaning: '이동 통로' }], evidence: '식물은 뿌리로 물을 흡수한다.' })] }),
+    reply({ answers: [{ no: 1, answer: 'O', sure: true }] })
+], async s => {
+    const r = await s.go({ step: 'make', plan: { count: 3 } });
+    assert.strictEqual(r.status, 200);
+    assert.doesNotMatch(r.body.say, /하나씩 다시 풀어 봤어요/);
+    assert.match(r.body.say, /1문제는 다시 풀어 봤어요/); assert.match(r.body.say, /낱말 짝 1개는 다시 풀지 않았어요/);
+}));

@@ -212,3 +212,10 @@ test('각자 풀기 마감 확인: 기기 시계로 이미 지났어도 서버�
     assert.strictEqual(syncAgain(null), 4000);
     assert.ok(syncAgain({ code: 'run_open', extra: { left: 9e12 } }) <= 2e9);
 });
+
+test('R4 재확인: 고치기에서 빼기를 거절하고 더하기만 해도 30문제를 넘지 않는다', async () => {
+    const M = await import('../public/quiz-make.js');
+    const cards = Array.from({ length: 30 }, (_, i) => M.toCard({ kind: 'ox', question: `문제 ${i}`, answer: 'O' }));
+    const out = M.applyRevise(cards, { remove: [], add: [{ kind: 'ox', question: '새 문제', answer: 'X' }] });
+    assert.strictEqual(out.length, 30);
+});

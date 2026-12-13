@@ -92,7 +92,7 @@ export function applyRevise(cards, { remove = [], change = [], add = [] }) {
   for (const { no, item } of change) if (out[no - 1]) out[no - 1] = toCard(item);
   const cut = [...new Set(remove)].filter(no => out[no - 1]);
   if (cut.length < out.length || add.length) for (const no of cut.sort((a, b) => b - a)) out.splice(no - 1, 1);
-  return [...out, ...add.map(toCard)];
+  return [...out, ...add.slice(0, Math.max(0, MAX_ITEMS - out.length)).map(toCard)];   // 빼기를 거절해도 30문제를 넘지 않게(R4 재확인)
 }
 // 고치기를 보낸 때의 문제 모양. 답이 왔을 때 이것이 달라졌으면(빼거나, 순서를 바꾸거나, 고침) 답을 쓰지 않는다(R4-13)
 export const draftKey = cards => JSON.stringify(cards.map(c => [toAgentItem(c), c.explain, c.evidence]));
