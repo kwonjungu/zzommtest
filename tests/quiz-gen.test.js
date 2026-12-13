@@ -215,3 +215,57 @@ test('T2-L: 생성 캐시 키 이름을 반 색인 class:roomkeys:<rid> 에 남�
         assert.ok(keys.length === 1 && keys[0].startsWith(`class:quizgen:${RID}:`), JSON.stringify(idx));
     } finally { s.close(); }
 });
+
+// ===== 감사 AUD-b554cea8-r1 B =====
+// 아래 번호와 주소는 모두 지어낸 값이다
+test('B 중간 1: 국제 전화, 전각 숫자, 주소 꼴이 Solar 로 가는 몸에 남지 않는다', async () => {
+    const s = await setup();
+    const pii = [
+        '+82-10-1234-5678', '+82 10 1234 5678', '+821012345678', '+82 (0)10-1234-5678', '82-10-1234-5678', '(031) 123-4567', '010–1234–5678',
+        '０１０－１２３４－５６７８', '１０１０１０－３１２３４５６', 'ａｂ＠school.kr',
+        '경기도 가나시 다라구 마바면 사아로 123', '서울특별시 가나구 다라로 152, 101동 202호', '가나시 다라대로12번길 34-5', '다라로 12번길 7',
+        '경기 가나시 다라동 123-4', '가나군 다라면 마바리 산 12-3번지', '경기도가나시다라구마바로 77', '(12345)', '우편번호 12345'
+    ];
+    try {
+        assert.strictEqual((await s.gen({ text: TEXT + '\n' + pii.map(p => '연락 ' + p).join('\n'), grade: 4 })).status, 200);
+        const sent = s.calls[0].body.messages[1].content;
+        const lines = sent.split('\n').filter(l => l.startsWith('연락 '));
+        assert.strictEqual(lines.length, pii.length);
+        const left = lines.map((l, i) => [pii[i], l]).filter(([, l]) => !/^연락 \[가림\](, \[가림\])?$/.test(l));
+        assert.deepStrictEqual(left, []);
+    } finally { s.close(); }
+});
+
+test('B 중간 1: 수업 글은 지우지 않는다(지역 이름, 길이와 수, 연도, 특수 글자)', () => {
+    for (const t of [
+        '경기도 용인시의 특산물을 알아보자.', '서울특별시와 부산광역시는 큰 도시이다.', '가로 5cm, 세로 12 cm 인 직사각형', '가로 5, 세로 12', '친구 앞으로 3칸 움직인다.',
+        '다시 위로 2, 아래로 3', '임진왜란은 1592년부터 1598년까지(1592-1598) 이어졌다.', '지구 둘레로 1바퀴', '서울에서 부산까지 약 400 km', '12345 + 67890 = 80235',
+        '사과 3개, 배 12개. 3동 앞', '① 넓이는 12 m² 이다. ㉠에 알맞은 수는 ½', '축구 활동 3, 야구 활동 4', '모둠 활동 2', '화면 높이 3'
+    ]) assert.strictEqual(Q.scrub(t), t);
+});
+
+test('B 중간 1: 긴 글(상한 2만 자)도 가리기가 오래 걸리지 않는다', () => {
+    for (const unit of ['가나시', '가나시 ', '서울', '가', '1', '0 ', '1동', '가1로', 'a.']) {
+        const t = unit.repeat(Math.floor(Q.LIMIT.textMax / unit.length)), t0 = Date.now();
+        Q.scrub(t);
+        assert.ok(Date.now() - t0 < 1500, `${unit} 되풀이 ${Date.now() - t0}ms`);
+    }
+});
+
+test('B 낮음 2: Upstage 오류 code 를 응답에 그대로 내지 않는다', async () => {
+    const s = await setup({ responses: [errResp(400, 'raw_upstream_code_xyz')] });
+    const real = console.error; const logs = []; console.error = (...a) => logs.push(a.join(' '));
+    try {
+        const r = await s.gen({ text: TEXT, grade: 3 });
+        assert.strictEqual(r.status, 502); assert.strictEqual(r.body.error, 'ai_failed');
+        assert.ok(logs.some(l => l.includes('400 raw_upstream_code_xyz')), '까닭은 로그에 남는다');
+    } finally { console.error = real; s.close(); }
+});
+
+test('B 낮음 3: 생성 캐시 색인 class:roomkeys:<rid> 에도 수명이 있다', async () => {
+    const s = await setup();
+    try {
+        await s.gen({ text: TEXT, grade: 4 });
+        assert.ok(s.redis.data.get(`class:roomkeys:${RID}`).exp > Date.now() + 365 * 86400000);
+    } finally { s.close(); }
+});
