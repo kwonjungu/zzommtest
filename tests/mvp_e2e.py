@@ -266,7 +266,7 @@ def prep_flow(browser):
 
             for width, height in [(390, 844), (820, 1180), (1366, 768)]:
                 t.set_viewport_size({"width": width, "height": height})
-                t.screenshot(path=f"/tmp/l02-prep-{width}x{height}.png", full_page=True)
+                t.screenshot(path=OUT + f"/l02-prep-{width}x{height}.png", full_page=True)
             t.set_viewport_size({"width": 1366, "height": 768})
             t.locator(".more summary").click()
             t.get_by_label("준비함 남겨 두기").check()
@@ -526,7 +526,7 @@ with sync_playwright() as pw:
             shot(s, "학생2-질문")
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
         S[0].set_viewport_size({"width": width, "height": height})
-        S[0].screenshot(path=f"/tmp/l05-focus-{width}x{height}.png", full_page=True)
+        S[0].screenshot(path=OUT + f"/l05-focus-{width}x{height}.png", full_page=True)
     S[0].set_viewport_size({"width": 1366, "height": 700})
     expect(S[0].locator(".poll-q")).to_be_focused()
     for i, s in enumerate(S):
@@ -640,7 +640,7 @@ with sync_playwright() as pw:
     )
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
         S[1].set_viewport_size({"width": width, "height": height})
-        S[1].screenshot(path=f"/tmp/l04-choice-{width}x{height}.png", full_page=True)
+        S[1].screenshot(path=OUT + f"/l04-choice-{width}x{height}.png", full_page=True)
     S[1].set_viewport_size({"width": 390, "height": 844})
     S[0].locator(".poll-unsure").click()
     S[0].get_by_role("button", name="잘 모르겠어요로 내기").click()
@@ -648,7 +648,7 @@ with sync_playwright() as pw:
     expect(S[1].locator(".poll-note")).to_have_count(0)
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
         S[0].set_viewport_size({"width": width, "height": height})
-        S[0].screenshot(path=f"/tmp/l04-unsure-{width}x{height}.png", full_page=True)
+        S[0].screenshot(path=OUT + f"/l04-unsure-{width}x{height}.png", full_page=True)
     S[0].set_viewport_size({"width": 390, "height": 844})
     expect(T.locator(".run-question")).to_contain_text(
         "1명 잘 모르겠어요", timeout=8000
@@ -759,7 +759,7 @@ with sync_playwright() as pw:
     expect(T.locator(".lesson-history-item")).to_have_count(1)
     for width, height in [(390, 844), (820, 1180), (1366, 768)]:
         T.set_viewport_size({"width": width, "height": height})
-        T.screenshot(path=f"/tmp/l09-history-{width}x{height}.png", full_page=True)
+        T.screenshot(path=OUT + f"/l09-history-{width}x{height}.png", full_page=True)
     T.set_viewport_size({"width": 1366, "height": 768})
     T.get_by_role("button", name="요약 보기").click()
     expect(T.locator(".lesson-summary")).to_be_visible()

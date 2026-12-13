@@ -182,7 +182,7 @@ test('지난 수업 문서를 준비함으로 가져온다(Storage 사본)', run
 
 test('takePrep: 준비함이 없으면 아무것도 하지 않는다', async () => {
     const fb = createFakeFb();
-    assert.deepStrictEqual((await prepLib.takePrep({ fb, storage: createFakeStorage() }, RID, 'labcdefghijk1')).info, { moved: 0, pages: 0, questions: 0, kept: false });
+    assert.strictEqual(await prepLib.takePrep({ fb, storage: createFakeStorage() }, RID, 'labcdefghijk1'), null);
 });
 
 // 옮기는 도중(쪽 그림 복사)에 fn 을 한 번 끼워 넣는다
@@ -238,4 +238,46 @@ test('R3-6: 200쪽을 넣었다가 다 빼면 다시 200쪽을 넣을 수 있고
     assert.strictEqual(s.fb.docs.get(`class_rooms/${RID}/prep/main/assets/meta`).pages, 1);
     const r = await s.edit({ op: 'add_pages', assetId: B, pages: [1] });
     assert.strictEqual(r.status, 200); assert.strictEqual(r.body.plan.items[0].pageNo, 1);
+}));
+test('R3 새 위험: 수업은 열렸는데 저장 답만 끊겨도 열린 수업의 자료를 지우지 않고, 연 것으로 답한다', run(async s => {
+    const aid = await s.doc(1);
+    await s.edit({ op: 'add_pages', assetId: aid, pages: [1] });
+    const real = s.fb.runTransaction.bind(s.fb);
+    s.fb.runTransaction = async fn => { const r = await real(fn); if (r && r.lid) throw Object.assign(new Error('끊김'), { status: 503, code: 'network' }); return r; };
+    const open = await s.call('POST', `/rooms/${RID}/lessons`, { body: {} });
+    s.fb.runTransaction = real;
+    assert.strictEqual(open.status, 201);
+    assert.strictEqual((await s.call('GET', `/lessons/${open.body.lid}/plan`)).body.plan.items.length, 1);
+    assert.ok(s.storage.objects.has(`class/${RID}/${open.body.lid}/${aid}/p1.webp`));
+}));
+test('R3 새 위험: 저장이 안 됐으면 복사한 그림만 치우고 준비함은 그대로, 잠금도 풀린다', run(async s => {
+    const aid = await s.doc(1);
+    await s.edit({ op: 'add_pages', assetId: aid, pages: [1] });
+    const real = s.fb.runTransaction.bind(s.fb);
+    s.fb.runTransaction = fn => real(async tx => { const r = await fn(tx); if (r && r.lid) throw Object.assign(new Error('저장 안 됨'), { status: 503 }); return r; });
+    const open = await s.call('POST', `/rooms/${RID}/lessons`, { body: {} });
+    s.fb.runTransaction = real;
+    assert.ok(open.status >= 500);
+    assert.strictEqual([...s.fb.docs.keys()].filter(k => k.startsWith('class_lessons/')).length, 0, '주인 없는 수업 자료가 없다');
+    assert.ok([...s.storage.objects.keys()].every(k => k.startsWith(`class/${RID}/prep/`)));
+    assert.strictEqual((await s.edit({ op: 'add_board' })).status, 200);
+}));
+test('R3-2: 복사가 1분 반을 넘겨 잠금이 풀린 사이 고쳤으면, 늦은 요청은 409 로 물러나고 새 질문을 지우지 않는다', run(async s => {
+    const aid = await s.doc(1);
+    await s.edit({ op: 'add_pages', assetId: aid, pages: [1] });
+    during(s, async () => { s.add(91000); assert.strictEqual((await s.edit({ op: 'add_board' })).status, 200); assert.strictEqual((await s.call('POST', `${s.P}/drafts`, { body: { op: 'create', kind: 'ox', question: '늦은 질문' } })).status, 201); });
+    const open = await s.call('POST', `/rooms/${RID}/lessons`, { body: {} });
+    assert.strictEqual(open.status, 409); assert.strictEqual(open.body.error, 'prep_moving');
+    assert.strictEqual((await s.call('GET', `${s.P}/drafts`)).body.drafts.length, 1);
+    assert.strictEqual((await s.call('GET', `${s.P}/plan`)).body.plan.items.length, 2);
+    assert.strictEqual([...s.fb.docs.keys()].filter(k => k.startsWith('class_lessons/')).length, 0);
+}));
+test('R3-6: 차례로 빼도 쪽 수가 바로 돌아오고, 순서에 남은 문서와 아직 넣지 않은 문서는 그대로', run(async s => {
+    const A = await s.doc(2), B = await s.doc(1), C = await s.doc(1);
+    await s.edit({ op: 'add_pages', assetId: A, pages: [1, 2] }); await s.edit({ op: 'add_pages', assetId: B, pages: [1] });
+    s.add(600000);
+    const meta = () => s.fb.docs.get(`class_rooms/${RID}/prep/main/assets/meta`).pages;
+    await s.edit({ op: 'remove_asset', assetId: A }); assert.strictEqual(meta(), 2);
+    await s.edit({ op: 'remove_asset', assetId: B }); assert.strictEqual(meta(), 1);
+    assert.ok(s.fb.docs.has(`class_rooms/${RID}/prep/main/assets/${C}`));
 }));

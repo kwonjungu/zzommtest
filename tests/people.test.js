@@ -14,7 +14,7 @@ async function setup({ clock = { t: 1_800_000_000_000 }, lesson = {} } = {}) {
     const now = () => clock.t;
     await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', closeAt: clock.t + 3 * 3600000, ...lesson });
     await fb.set(`class_lessons/${OTHER_LID}`, { rid: 'rotherroomxxx', status: 'live', closeAt: clock.t + 3600000 });
-    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: {} });
+    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: { 3: { ver: 1, sid: 'sstudent0003x' } } });
     await fb.set(`class_rooms/rotherroomxxx/access/now`, { liveLid: OTHER_LID, seats: {} });
     const app = express();
     app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), now }));
@@ -108,11 +108,21 @@ test('손들기와 내리기는 hands/{sid}', async () => {
     } finally { t.srv.close(); }
 });
 
+test('R3-7: 번호 주인이 바뀐 뒤 늦게 도착한 옛 학생의 신호는 남지 않는다', async () => {
+    const t = await setup();
+    try {
+        await t.fb.update(`class_rooms/${RID}/access/now`, { seats: { 3: { ver: 2, sid: 'snewstudent03' } } });
+        const r = await t.post(`/lessons/${LID}/hand`, { signal: 'help' });
+        assert.strictEqual(r.status, 401);
+        assert.strictEqual((await t.fb.list(`class_lessons/${LID}/hands`, {})).docs.length, 0);
+    } finally { t.srv.close(); }
+});
+
 test('실제 lessons.assertLessonWritable 을 주입해도 heartbeat 와 손들기가 돈다(감사 F1)', async () => {
     const { assertLessonWritable } = require('../lib/lessons');
     const fb = createFakeFb(), redis = createFakeRedis();
     await fb.set(`class_lessons/${LID}`, { rid: RID, status: 'live', closeAt: Date.now() + 3600000 });
-    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: {} });
+    await fb.set(`class_rooms/${RID}/access/now`, { liveLid: LID, seats: { 2: { ver: 1, sid: 'sstudent0002x' } } });
     const app = express(); app.use('/api', createRouter({ fb, redis, auth: createFakeAuth({ fb }), lessonGuard: assertLessonWritable }));
     const srv = app.listen(0);
     const post = (path, body, rid = RID) => fetch(`http://127.0.0.1:${srv.address().port}/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Test-Student': `${rid}:2:sstudent0002x:1` }, body: JSON.stringify(body) });
