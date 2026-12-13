@@ -11,7 +11,11 @@ export function mountQuestion(el, { lid, pid, api }) {
   const ctx = { lid, call: api.studentCall };
   api.watchDoc(`class_lessons/${lid}/polls/${pid}`, d => {
     if (gone || !d) return;
-    if (!part) { el.replaceChildren(); part = mountStudentPoll(el, ctx, pid, d); } else part.update(d);
+    if (!part) {
+      el.replaceChildren(); part = mountStudentPoll(el, ctx, pid, d);
+      const title = el.querySelector('.poll-q');
+      if (title) { title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true }); }
+    } else part.update(d);
   }, () => { if (!gone && !part) wait.textContent = '질문을 불러오지 못했어요. 선생님 화면을 봐 주세요.'; })
     .then(f => { if (gone) f?.(); else off = f; })
     .catch(() => { if (!gone) wait.textContent = '질문을 불러오지 못했어요. 선생님 화면을 봐 주세요.'; });

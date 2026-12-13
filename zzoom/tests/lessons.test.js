@@ -222,6 +222,29 @@ test('교사는 닫힌 수업과 자동 닫기 지난 수업도 읽기 토큰을
     } finally { s.close(); }
 });
 
+test('W06 지난 수업 목록은 반 주인에게 최근 30일의 끝난 수업만 읽기 전용으로 준다', async () => {
+    const s = await setup();
+    try {
+        const now = s.clock.now();
+        const rows = [
+            ['lrecent000001', now - 2 * 86400000, 'ended'],
+            ['lrecent000002', now - 29 * 86400000, 'ended'],
+            ['lrecent000003', now - 31 * 86400000, 'ended'],
+            ['lrecent000004', now - 1000, 'live']
+        ];
+        for (const [lid, openedAt, status] of rows) {
+            await s.fb.set(`class_lessons/${lid}`, { rid: RID, status, openedAt, closedAt: openedAt + 60000, closeAt: openedAt + AUTO_CLOSE_MS, page: 3 });
+        }
+        const list = await s.call('GET', `/rooms/${RID}/lessons/recent`, { teacher: 'u1' });
+        assert.strictEqual(list.status, 200);
+        assert.deepStrictEqual(list.body.lessons.map(x => x.lid), ['lrecent000001', 'lrecent000002']);
+        assert.deepStrictEqual(list.body.lessons[0], { lid: 'lrecent000001', openedAt: now - 2 * 86400000, closedAt: now - 2 * 86400000 + 60000, page: 3 });
+        assert.strictEqual((await s.call('GET', `/rooms/${RID}/lessons/recent`, { teacher: 'u2' })).status, 403);
+        assert.strictEqual((await s.call('GET', `/rooms/${RID}/lessons/recent`)).status, 401);
+        assert.strictEqual(s.fb.docs.get('class_rooms/' + RID + '/access/now').liveLid, '', '목록 조회는 수업 권한이나 상태를 바꾸지 않는다');
+    } finally { s.close(); }
+});
+
 test('동의 판 번호가 맞지 않으면 교사 쓰기(열기, 상태, 닫기, 토큰)는 403 consent_required(감사 F6)', async () => {
     const s = await setup();
     try {

@@ -20,6 +20,7 @@ const KEEP_SEC = 31 * 86400;          // 수업 자료 30일 + 하루
 const PID_RE = /^p[a-z0-9]{14}$/;
 const QID_RE = /^q[a-z0-9]{14}$/;
 const VAL_PREFIX = 'a:';
+const UNSURE_VALUE = '__zzoom_unsure__not_a_student_answer__';
 const CLAIM_MS = 30000;   // '내는 중' 표시가 이보다 오래되면 죽은 요청이 남긴 것으로 보고 다시 잡는다(감사 C M1)
 const stuck = (d, t) => !!d?.publishing && t - Number(d.publishing) >= CLAIM_MS;
 
@@ -67,10 +68,11 @@ function tally(h, poll) {
     const n = poll.kind === 'short' ? 0 : (poll.options || OX).length;
     const counts = Array.from({ length: n }, (_, i) => Number(h?.[`c:${i}`] || 0));
     const vals = Object.entries(h || {}).filter(([f]) => f.startsWith('v:')).map(([, v]) => unval(v));
-    const out = { total: vals.length, counts };
+    const unsure = vals.filter(v => v === UNSURE_VALUE).length;
+    const out = { total: vals.length, counts, ...(unsure ? { unsure } : {}) };
     if (poll.kind === 'short') {
         const m = new Map();
-        for (const v of vals) { const k = v.trim(); if (k) m.set(k, (m.get(k) || 0) + 1); }
+        for (const v of vals) { if (v === UNSURE_VALUE) continue; const k = v.trim(); if (k) m.set(k, (m.get(k) || 0) + 1); }
         out.answers = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, LIMIT.revealAnswers).map(([text, count]) => ({ text, count }));
     }
     return out;
@@ -78,9 +80,11 @@ function tally(h, poll) {
 
 // 공개용 결과: 짧은 답은 교사가 고른 답(picks)만 담는다. 고르지 않으면 답 목록 없이 수만 공개한다
 function publicResult(full, poll, picks) {
-    if (poll.kind !== 'short') return full;
+    const out = { total: Math.max(0, Number(full.total) - (Number(full.unsure) || 0)), counts: full.counts || [] };
+    if (poll.kind !== 'short') return out;
     const chosen = new Set((Array.isArray(picks) ? picks : []).map(x => U.str(x, LIMIT.short)).filter(Boolean).slice(0, LIMIT.picks));
-    return { total: full.total, counts: full.counts, answers: (full.answers || []).filter(a => chosen.has(a.text)) };
+    out.answers = (full.answers || []).filter(a => chosen.has(a.text));
+    return out;
 }
 
 function serverFail() { U.fail(503, 'redis_down', '잠시 쓸 수 없습니다(저장소 장애).'); }
@@ -266,7 +270,9 @@ function createRouter({ fb, redis, auth, now = Date.now, lessonGuard } = {}) {
         const poll = await loadPoll(lid, pid);
         U.check(poll.status === 'open', 409, 'poll_closed', '이미 마감된 문항이에요.');
         let val, isChoice;
-        if (poll.kind === 'short') {
+        if (b.unsure === true) {
+            val = UNSURE_VALUE; isChoice = '';
+        } else if (poll.kind === 'short') {
             val = U.str(b.text, LIMIT.short);
             U.check(val, 400, 'bad_answer', '답을 적어 주세요.');
             isChoice = '';
@@ -293,7 +299,8 @@ function createRouter({ fb, redis, auth, now = Date.now, lessonGuard } = {}) {
         const v = unval(await redis.hget(voteKey(lid, pid), `v:${s.sid}`));
         const answered = v !== null;
         const out = { answered };
-        if (answered) out[poll.kind === 'short' ? 'text' : 'choice'] = poll.kind === 'short' ? v : Number(v);
+        if (answered && v === UNSURE_VALUE) out.unsure = true;
+        else if (answered) out[poll.kind === 'short' ? 'text' : 'choice'] = poll.kind === 'short' ? v : Number(v);
         res.json(out);
     }));
 
@@ -321,7 +328,10 @@ function createRouter({ fb, redis, auth, now = Date.now, lessonGuard } = {}) {
             const answers = {};
             for (const [f, v] of Object.entries(votes[i] || {})) {
                 const no = f.startsWith('v:') && who.get(f.slice(2));
-                if (no) answers[no] = p.kind === 'short' ? unval(v) : Number(unval(v));
+                if (no) {
+                    const value = unval(v);
+                    answers[no] = value === UNSURE_VALUE ? { unsure: true } : p.kind === 'short' ? value : Number(value);
+                }
             }
             return { pid: p.pid, kind: p.kind, question: p.question, options: p.options || null, status: p.status, answers };
         });
@@ -364,4 +374,4 @@ function createRouter({ fb, redis, auth, now = Date.now, lessonGuard } = {}) {
 }
 
 module.exports = { CLAIM_MS, createRouter, tally, publicResult, publishDraft, closePoll, createPoll, cleanQuestion, unval,
-    LIMIT, KINDS, PID_RE, QID_RE, voteKey, draftPath, countKey, LUA_VOTE, LUA_OPEN, LUA_CLOSE, VAL_PREFIX };
+    LIMIT, KINDS, PID_RE, QID_RE, voteKey, draftPath, countKey, LUA_VOTE, LUA_OPEN, LUA_CLOSE, VAL_PREFIX, UNSURE_VALUE };

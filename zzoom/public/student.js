@@ -8,6 +8,7 @@ const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // 서버 lib/shared/util.js CO
 const WAIT_POLL_MS = 30000;                       // 수업이 열리기를 기다릴 때 다시 묻는 간격(감사 3차 L5: 15초는 서명 낭비)
 const HINT = '카드에 적힌 8자리예요.';
 let waitTimer = null;
+let waitHintTimer = null;
 let inLid = '';   // 지금 붙어 있는 수업(같은 수업에 두 번 붙지 않게)
 
 const clean = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -104,11 +105,15 @@ async function resumeFlow() {
 function waitView() {
   stopWait();
   const p = api.loadPass();
+  const hint = h('p', { class: 'big-note', role: 'status' }, '수업이 열리면 저절로 시작돼요. 40초 정도 걸릴 수 있어요.');
   show(h('section', { class: 'section center' },
     h('img', { class: 'jjumi', src: '/assets/theme/jjumi-wait.svg', alt: '' }),
     h('h1', {}, `${p?.no ? p.no + '번 ' : ''}${p?.nick || '친구'}, 어서 와요`),
-    h('p', { class: 'big-note' }, '그대로 기다려요. 수업이 열리면 저절로 시작돼요.'),
+    hint,
     h('button', { class: 'btn-link', type: 'button', onclick: leave }, '나가기')), { kid: true });
+  waitHintTimer = setTimeout(() => {
+    if (waitTimer) hint.textContent = '아직 수업이 열리지 않았어요. 화면을 열어 두면 자동으로 확인해요.';
+  }, 40000);
   let asking = false;
   const ask = async () => {
     if (asking || document.hidden) return;   // 화면이 안 보이면 묻지 않는다(분당 10회 제한과 서명 비용)
@@ -124,6 +129,7 @@ function waitView() {
 let waitVis = null;
 function stopWait() {
   clearInterval(waitTimer); waitTimer = null;
+  clearTimeout(waitHintTimer); waitHintTimer = null;
   if (waitVis) { document.removeEventListener('visibilitychange', waitVis); waitVis = null; }
 }
 

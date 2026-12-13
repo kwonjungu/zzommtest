@@ -1,6 +1,6 @@
 # 초기 앱 화면 점검: 교사 1명과 학생 2명이 실제 화면으로 수업을 한 바퀴 돈다(흉내 서버, 보안 규칙은 제외).
 # 사용: node scripts/dev-fake.js 3310  를 띄운 뒤  python tests/mvp_e2e.py http://localhost:3310 <사진 폴더>
-import sys, os, re, fitz, socket, subprocess, time, urllib.request
+import sys, os, re, fitz, socket, subprocess, tempfile, time, urllib.request
 from playwright.sync_api import sync_playwright, expect
 
 BASE, OUT = sys.argv[1], sys.argv[2]
@@ -90,6 +90,7 @@ def audit_followups(browser):
         t.get_by_label("반 이름").first.fill("고리 시험 반")
         t.get_by_label("학생 수").first.fill("2")
         t.get_by_role("button", name="반 만들기", exact=True).click()
+        expect(t.locator(".code-card")).to_have_count(2, timeout=10000)
         codes = t.locator(".code-card .code").all_inner_texts()
         t.get_by_role("button", name=re.compile("인쇄했어요")).click()
         t.get_by_role("button", name="수업 열기").click()
@@ -187,6 +188,131 @@ def audit_followups(browser):
                 proc.kill()
 
 
+def prep_flow(browser):
+    # L02: 수업 전 준비, 미리 보기, 가져오기와 남겨 두기 선택을 화면으로 확인한다.
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    proc = subprocess.Popen(
+        ["node", "scripts/dev-fake.js", str(port)],
+        cwd=root,
+        env=os.environ.copy(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        base = f"http://127.0.0.1:{port}"
+        until = time.time() + 15
+        while time.time() < until:
+            try:
+                urllib.request.urlopen(base + "/api/health", timeout=1).read()
+                break
+            except Exception:
+                if proc.poll() is not None:
+                    raise RuntimeError("준비함 시험 서버가 시작되지 않았어요")
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("준비함 시험 서버가 제때 시작되지 않았어요")
+
+        with tempfile.TemporaryDirectory(prefix="zzoom-prep-") as folder:
+            pdf = os.path.join(folder, "준비 자료.pdf")
+            doc = fitz.open()
+            for i in range(2):
+                page = doc.new_page(width=800, height=600)
+                page.draw_rect(page.rect, fill=(0.9, 0.9 - i * 0.15, 1))
+                page.insert_text((80, 140), f"PREP PAGE {i + 1}", fontsize=64)
+            doc.save(pdf)
+
+            t = browser.new_context(viewport={"width": 1366, "height": 768}).new_page()
+            t.set_default_timeout(12000)
+            watch(t, "L02 준비함 교사")
+            t.on("dialog", lambda dialog: dialog.accept())
+            t.goto(base + f"/?dev=prep{os.getpid()}#teacher")
+            t.get_by_role("checkbox").check()
+            t.get_by_role("button", name="Google 계정으로 로그인").click()
+            t.get_by_label("화면 이름").fill("시험 교사")
+            t.get_by_role("button", name="저장하고 계속").click()
+            t.get_by_label("반 이름").first.fill("L02 준비 반")
+            t.get_by_label("학생 수").first.fill("2")
+            t.get_by_role("button", name="반 만들기", exact=True).click()
+            expect(t.locator(".code-card")).to_have_count(2, timeout=10000)
+            codes = t.locator(".code-card .code").all_inner_texts()
+            t.get_by_role("button", name=re.compile("인쇄했어요")).click()
+            t.get_by_role("button", name="수업 준비", exact=True).click()
+
+            expect(t.locator(".prep-preview")).to_contain_text(
+                "수업에 쓸 문서와 질문을 미리 담아 두세요."
+            )
+            assert t.locator(".run-bar").count() == 0
+            assert t.get_by_role("button", name="지금 질문").count() == 0
+            t.locator(".add-content").click()
+            t.locator(".sheet").get_by_role("button", name="문서와 그림").click()
+            t.locator(".mu-file").set_input_files(pdf)
+            expect(t.locator(".mu-page")).to_have_count(2, timeout=30000)
+            t.locator(".mu-footer input").check()
+            t.get_by_role(
+                "button", name=re.compile("준비함에 넣기|수업에 올리기")
+            ).click()
+            expect(t.locator(".prep-preview img")).to_be_visible(timeout=15000)
+            t.locator(".add-content").click()
+            t.locator(".sheet").get_by_role("button", name="질문", exact=True).click()
+            t.get_by_role("button", name="이해했나요?").click()
+            question_card = t.locator(".content-card", has_text="이해했나요?")
+            expect(question_card).to_have_count(1)
+            question_card.locator(".content-main").click()
+            expect(t.locator(".prep-preview")).to_contain_text("이해했나요?")
+            expect(t.locator("#toast")).to_be_hidden(timeout=5000)
+
+            for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+                t.set_viewport_size({"width": width, "height": height})
+                t.screenshot(path=f"/tmp/l02-prep-{width}x{height}.png", full_page=True)
+            t.set_viewport_size({"width": 1366, "height": 768})
+            t.locator(".more summary").click()
+            t.get_by_label("준비함 남겨 두기").check()
+            t.get_by_role("button", name="수업 열기", exact=True).click()
+            expect(t.locator(".run-bar")).to_be_visible(timeout=15000)
+            rid = t.evaluate(
+                "async () => (await (await fetch('/dev/read?coll=class_rooms')).json()).docs.find(x => x.data.name === 'L02 준비 반')?.id"
+            )
+            assert rid
+            state = t.evaluate(
+                "async rid => { const q = await (await fetch('/dev/read?doc=' + encodeURIComponent(`class_rooms/${rid}/prep/main`))).json(); const l = await (await fetch('/dev/read?coll=class_lessons')).json(); const lesson = l.docs.find(x => x.data.rid === rid && x.data.status === 'live'); const p = lesson && await (await fetch('/dev/read?doc=' + encodeURIComponent(`class_lessons/${lesson.id}/plan/main`))).json(); return { prep:q.data, lesson:lesson?.id, plan:p?.data }; }",
+                rid,
+            )
+            assert state["lesson"], "준비함을 옮긴 수업이 열려 있어야 해요"
+            assert state["prep"]["items"], "남겨 두기를 고르면 준비함이 유지돼야 해요"
+            assert len(state["plan"]["items"]) >= 3, (
+                "문서 쪽과 질문이 새 수업으로 들어가야 해요"
+            )
+            assert t.locator(".content-card").count() >= 2
+
+            t.locator(".more summary").click()
+            t.get_by_role("button", name="수업 닫기").click()
+            expect(t.locator(".lesson-summary")).to_be_visible(timeout=10000)
+            t.get_by_role("button", name="반 목록으로").click()
+            expect(t.get_by_role("heading", name="내 반")).to_be_visible(timeout=10000)
+            t.get_by_role("button", name="수업 준비", exact=True).click()
+            expect(t.locator(".content-card")).to_have_count(2)
+            t.get_by_role("button", name="수업 열기", exact=True).click()
+            expect(t.locator(".run-bar")).to_be_visible(timeout=15000)
+            after_move = t.evaluate(
+                "async rid => (await (await fetch('/dev/read?doc=' + encodeURIComponent(`class_rooms/${rid}/prep/main`)).then(r => r.json())).data)",
+                rid,
+            )
+            assert after_move is None or after_move.get("items") == [], (
+                "남겨 두기를 끄면 준비함을 비워야 해요"
+            )
+            t.close()
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
 with sync_playwright() as pw:
     b = pw.chromium.launch()
     expect.set_options(timeout=8000)
@@ -229,6 +355,9 @@ with sync_playwright() as pw:
         s.get_by_label("별명").fill(nick)
         s.get_by_role("button", name="들어가기").click()
         expect(s.locator(".board-canvas")).to_be_visible()
+        expect(s.locator('.tool-swatch[aria-label="빨강 펜"]')).to_be_visible()
+        expect(s.locator('.tool-swatch[aria-label="파랑 펜"]')).to_be_visible()
+        expect(s.locator('.tool-swatch[aria-label="노랑 형광펜"]')).to_be_visible()
         S.append(s)
     ok("학생 2명 입장")
     open_docs()
@@ -391,10 +520,18 @@ with sync_playwright() as pw:
     shot(T, "교사-질문만들기")
     T.get_by_role("button", name="지금 띄우기").click()
     for i, s in enumerate(S):
-        expect(s.locator(".poll-choice")).to_have_count(3, timeout=8000)
+        expect(s.locator(".poll-choice[data-i]")).to_have_count(3, timeout=8000)
+        expect(s.locator(".poll-q")).to_be_focused()
         if i:
             shot(s, "학생2-질문")
-        s.locator(".poll-choice").nth(i).click()
+    for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+        S[0].set_viewport_size({"width": width, "height": height})
+        S[0].screenshot(path=f"/tmp/l05-focus-{width}x{height}.png", full_page=True)
+    S[0].set_viewport_size({"width": 1366, "height": 700})
+    expect(S[0].locator(".poll-q")).to_be_focused()
+    for i, s in enumerate(S):
+        s.locator(".poll-choice[data-i]").nth(i).click()
+        s.get_by_role("button", name="이 답으로 내기").click()
         expect(s.locator(".question-box")).to_contain_text("답을 냈어요")
     ok("질문 띄우고 두 학생이 답함")
     expect(T.locator(".run-question")).to_contain_text("2명", timeout=8000)
@@ -416,6 +553,59 @@ with sync_playwright() as pw:
     expect(S[0].locator(".question-box")).to_contain_text("2명 답함", timeout=8000)
     shot(S[0], "학생1-결과")
     ok("결과 공개")
+
+    # L10: 출제했던 질문을 새 초안으로 다시 써도 새 회차와 응답을 만든다.
+    recent_before = T.evaluate(
+        """async lid => {
+          const polls=(await(await fetch('/dev/read?coll=class_lessons/'+lid+'/polls')).json()).docs;
+          const drafts=(await(await fetch('/dev/read?coll=class_lessons/'+lid+'/drafts')).json()).docs;
+          const source=polls.find(x=>x.data.question==='가장 좋아하는 과일은?');
+          return {pollIds:polls.map(x=>x.id),draftIds:drafts.map(x=>x.id),source:source&&{pid:source.id,qid:source.data.qid,question:source.data.question}};
+        }""",
+        lid,
+    )
+    assert recent_before["source"]
+    T.get_by_role("button", name="지금 질문", exact=True).click()
+    recent_button = T.locator(".qf-recent-item", has_text="가장 좋아하는 과일은?")
+    expect(recent_button).to_be_visible(timeout=8000)
+    for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+        T.set_viewport_size({"width": width, "height": height})
+        T.screenshot(path=f"/tmp/l10-recent-{width}x{height}.png", full_page=True)
+    T.set_viewport_size({"width": 1366, "height": 768})
+    recent_button.click()
+    T.wait_for_function(
+        """async a => {
+          const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${a.lid}`))).json()).data;
+          const drafts=(await(await fetch('/dev/read?coll=class_lessons/'+a.lid+'/drafts')).json()).docs;
+          const fresh=drafts.find(x=>!a.draftIds.includes(x.id)&&x.data.question===a.source.question);
+          if (!fresh || lesson.step?.qid!==fresh.id || lesson.step?.pid!==lesson.asked?.[fresh.id]) return false;
+          const poll=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${a.lid}/polls/${lesson.step.pid}`))).json()).data;
+          return poll?.status==='open'&&poll.qid===fresh.id&&poll.question===a.source.question;
+        }""",
+        arg={"lid": lid, **recent_before},
+        timeout=10000,
+    )
+    recent_after = T.evaluate(
+        """async lid => { const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}`))).json()).data; const draft=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}/drafts/${lesson.step.qid}`))).json()).data; const old=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}/polls/${lesson.asked[lesson.step.qid]}`))).json()).data; return {lesson,draft,poll:old}; }""",
+        lid,
+    )
+    assert recent_after["draft"]["question"] == recent_before["source"]["question"]
+    assert recent_after["draft"].get("pid") == recent_after["lesson"]["step"]["pid"]
+    assert recent_after["lesson"]["step"]["qid"] not in recent_before["draftIds"]
+    assert recent_after["lesson"]["step"]["pid"] not in recent_before["pollIds"]
+    assert (
+        "answers" not in recent_after["draft"]
+        and "answers" not in recent_after["poll"]
+        and "result" not in recent_after["poll"]
+    )
+    recent_tally = T.evaluate(
+        "async a => (await (await fetch('/api/lessons/' + encodeURIComponent(a.lid) + '/polls/' + encodeURIComponent(a.pid) + '/tally')).json())",
+        {"lid": lid, "pid": recent_after["lesson"]["step"]["pid"]},
+    )
+    assert recent_tally.get("total") == 0, (
+        "다시 쓴 질문은 이전 회차 응답을 이어받지 않아야 해요"
+    )
+    ok("최근 출제 질문을 새 회차로 다시 씀")
     # 짧은 글
     T.get_by_role("button", name="지금 질문", exact=True).click()
     T.get_by_label("질문", exact=True).fill("한 줄 느낌")
@@ -438,7 +628,90 @@ with sync_playwright() as pw:
     expect(S[0].locator(".question-box")).to_contain_text("재미있어요", timeout=8000)
     assert "어려워요" not in S[0].locator(".question-box").inner_text()
     ok("짧은 글은 고른 답만 공개")
-    expect(T.locator(".content-card")).to_have_count(6)
+
+    T.get_by_role("button", name="지금 질문", exact=True).click()
+    T.get_by_role("button", name=re.compile("이해했나요")).click()
+    for s in S:
+        expect(s.locator(".poll-unsure")).to_be_visible(timeout=8000)
+    question_box = S[1].locator(".question-box").bounding_box()
+    student_bar = S[1].locator(".student-bar").bounding_box()
+    assert question_box["y"] + question_box["height"] <= student_bar["y"], (
+        f"질문 칸이 학생의 신호 단추를 가리면 안 돼요: {question_box}, {student_bar}"
+    )
+    for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+        S[1].set_viewport_size({"width": width, "height": height})
+        S[1].screenshot(path=f"/tmp/l04-choice-{width}x{height}.png", full_page=True)
+    S[1].set_viewport_size({"width": 390, "height": 844})
+    S[0].locator(".poll-unsure").click()
+    S[0].get_by_role("button", name="잘 모르겠어요로 내기").click()
+    expect(S[0].locator(".question-box")).to_contain_text("잘 모르겠어요로 냈어요")
+    expect(S[1].locator(".poll-note")).to_have_count(0)
+    for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+        S[0].set_viewport_size({"width": width, "height": height})
+        S[0].screenshot(path=f"/tmp/l04-unsure-{width}x{height}.png", full_page=True)
+    S[0].set_viewport_size({"width": 390, "height": 844})
+    expect(T.locator(".run-question")).to_contain_text(
+        "1명 잘 모르겠어요", timeout=8000
+    )
+    T.get_by_role("button", name="활동 결과").click()
+    expect(T.locator(".act")).to_be_visible()
+    T.get_by_role("button", name="학생별 답 보기").click()
+    expect(T.locator(".act-table")).to_contain_text("잘 모르겠어요")
+    T.locator(".act").get_by_role("button", name="닫기").click()
+    ok("잘 모르겠어요는 낸 답으로 세고 교사 활동 결과에만 학생별 표시")
+
+    # L08: 다시 묻기는 준비 질문을 복사해 새 qid/pid 로 내고 앞 회차를 닫는다.
+    lid = T.evaluate(
+        "async () => { const uid=new URLSearchParams(location.search).get('dev'); const rooms=(await(await fetch('/dev/read?coll=class_rooms')).json()).docs; const room=rooms.find(x=>x.data.owner===uid); if(!room) return ''; const access=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_rooms/${room.id}/access/now`))).json()).data; return access?.liveLid || ''; }"
+    )
+    assert lid, "현재 교사 반의 수업을 찾지 못했어요"
+    first = T.evaluate(
+        "async lid => { const d=(await(await fetch('/dev/read?doc=class_lessons/'+lid)).json()).data; return {lid,qid:d.step.qid,pid:d.step.pid,asked:{...(d.asked||{})}}; }",
+        lid,
+    )
+    T.get_by_role("button", name="그만 받기").click()
+    T.get_by_role("button", name="같은 질문 다시 묻기").click()
+    expect(T.locator("#toast")).to_contain_text(
+        "같은 질문을 다시 냈어요.", timeout=5000
+    )
+    T.wait_for_function(
+        """async first => {
+          const lesson=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${first.lid}`))).json()).data;
+          const step=lesson?.step, asked=lesson?.asked||{};
+          if (!step?.qid || step.qid in first.asked || step.pid===first.pid || asked[first.qid]!==first.pid || asked[step.qid]!==step.pid) return false;
+          const old=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${first.lid}/polls/${first.pid}`))).json()).data;
+          const fresh=(await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${first.lid}/polls/${step.pid}`))).json()).data;
+          return old?.status==='closed' && fresh?.status==='open' && old.question===fresh.question && fresh.qid===step.qid;
+        }""",
+        arg=first,
+        timeout=10000,
+    )
+    repeated = T.evaluate(
+        "async lid => (await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${lid}`))).json()).data",
+        first["lid"],
+    )
+    asked = repeated["asked"]
+    previous_qids = [qid for qid, pid in asked.items() if pid == first["pid"]]
+    new_qids = [qid for qid in asked if qid not in first["asked"]]
+    assert previous_qids == [first["qid"]] and len(new_qids) == 1, (
+        f"asked 변화가 다릅니다: first={first}, asked={asked}"
+    )
+    assert asked[previous_qids[0]] != asked[new_qids[0]]
+    assert repeated["step"]["qid"] == new_qids[0]
+    assert repeated["step"]["pid"] == asked[new_qids[0]]
+    older = T.evaluate(
+        "async a => (await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${a.lid}/polls/${a.pid}`))).json()).data",
+        {"lid": first["lid"], "pid": asked[previous_qids[0]]},
+    )
+    newer = T.evaluate(
+        "async a => (await(await fetch('/dev/read?doc='+encodeURIComponent(`class_lessons/${a.lid}/polls/${a.pid}`))).json()).data",
+        {"lid": first["lid"], "pid": asked[new_qids[0]]},
+    )
+    assert older["question"] == newer["question"]
+    assert older["status"] == "closed" and newer["status"] == "open"
+    ok("같은 질문 다시 묻기는 앞 회차를 닫고 새 QID와 PID로 연다")
+
+    expect(T.locator(".content-card", has_text="이해했나요?")).to_have_count(2)
     shot(T, "교사-순서")
     T.get_by_role("button", name="다음", exact=True).click()
     expect(T.locator(".run-where")).to_contain_text("3 / 3쪽")
@@ -463,7 +736,25 @@ with sync_playwright() as pw:
         expect(s.get_by_role("heading", name="수업이 끝났어요")).to_be_visible(
             timeout=8000
         )
+    expect(T.get_by_role("heading", name="수업이 끝났어요")).to_be_visible()
+    expect(T.locator(".lesson-summary-stats")).to_contain_text("질문 5개")
+    assert "바다" not in T.locator(".lesson-summary").inner_text()
+    for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+        T.set_viewport_size({"width": width, "height": height})
+        T.screenshot(path=f"/tmp/l09-summary-{width}x{height}.png", full_page=True)
+    T.set_viewport_size({"width": 1366, "height": 768})
     ok("수업 닫으면 학생 화면도 끝남")
+    T.get_by_role("button", name="반 목록으로").click()
+    T.get_by_role("button", name="지난 수업", exact=True).click()
+    expect(T.locator(".lesson-history-item")).to_have_count(1)
+    for width, height in [(390, 844), (820, 1180), (1366, 768)]:
+        T.set_viewport_size({"width": width, "height": height})
+        T.screenshot(path=f"/tmp/l09-history-{width}x{height}.png", full_page=True)
+    T.set_viewport_size({"width": 1366, "height": 768})
+    T.get_by_role("button", name="요약 보기").click()
+    expect(T.locator(".lesson-summary")).to_be_visible()
+    T.get_by_role("button", name="반 목록으로").click()
+    T.get_by_role("button", name="반 목록으로").click()
     T.get_by_role("button", name="수업 열기").click()
     open_docs()
     expect(T.locator(".lib-doc")).to_have_count(3)
@@ -476,6 +767,7 @@ with sync_playwright() as pw:
     )
     ok("지난 수업 문서 가져오기")
     audit_followups(b)
+    prep_flow(b)
     b.close()
 real = [e for e in errs if "pageerror" in e]
 print("콘솔 오류", len(errs))

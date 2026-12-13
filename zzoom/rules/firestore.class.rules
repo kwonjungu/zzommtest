@@ -56,6 +56,14 @@
           match /students/{sid} { allow read: if clTeacher() || clMe(sid); allow write: if false; }
         }
       }
+      // 다음 수업 준비함(사용자 결정 U-D3-2, lib/prep.js): prep/main(순서), 그 아래 assets(자료 쪽 목록)와 drafts(준비한 질문). 선생님만 읽는다.
+      // 학생은 반 토큰이든 수업 토큰이든 못 읽는다(수업 전에는 아무것도 보이지 않게). 쓰기는 서버만
+      match /prep/{d} {
+        allow read: if clTeacher();
+        allow write: if false;
+        match /assets/{a} { allow read: if clTeacher(); allow write: if false; }
+        match /drafts/{q} { allow read: if clTeacher(); allow write: if false; }
+      }
     }
 
     match /class_lessons/{lid} {

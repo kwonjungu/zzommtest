@@ -77,13 +77,16 @@ async function mountBoard(el, ctx) {
   // 도구 막대: 펜 3색, 형광펜 3색, 도형 6종, 모눈, 채우기, 쪽 지우기
   let cur = null, erasing = false;
   const pick = (btn, t) => { erasing = false; canvas.classList.remove('erasing'); cur?.setAttribute('aria-pressed', 'false'); btn.setAttribute('aria-pressed', 'true'); cur = btn; board.setTool(t); };
-  const tbtn = (label, t, swatch = '') => {   // swatch: 판서 팔레트 색(데이터라 색만 style 로)
-    const b = h('button', { class: 'btn-plain tool' + (swatch ? ' tool-swatch' : ''), type: 'button', 'aria-pressed': 'false', title: label, ...(swatch ? { style: `color:${swatch}` } : {}) }, label);
+  const COLOR_NAME = { '#e5484d': '빨강', '#2f6feb': '파랑', '#1d1d1f': '검정', '#ffe14d': '노랑', '#9be15d': '연두', '#ff8ad8': '분홍' };
+  const tbtn = (label, t, swatch = '', accessibleName = label) => {   // swatch: 판서 팔레트 색(데이터라 색만 style 로)
+    const name = swatch ? accessibleName : label;
+    const b = h('button', { class: 'btn-plain tool' + (swatch ? ' tool-swatch' : ''), type: 'button', 'aria-pressed': 'false', 'aria-label': name, title: name, ...(swatch ? { style: `color:${swatch}` } : {}) }, label);
     b.addEventListener('click', () => pick(b, t));
     return b;
   };
-  const penBtns = PALETTE.pen.map(c => tbtn('●', { tool: 'pen', color: c, w: 0.004 }, c));
-  const hlBtns = PALETTE.hl.map(c => tbtn('▬', { tool: 'hl', color: c, w: 0.01 }, c));
+  const colorName = c => COLOR_NAME[String(c).toLowerCase()] || '색';
+  const penBtns = PALETTE.pen.map(c => tbtn('●', { tool: 'pen', color: c, w: 0.004 }, c, `${colorName(c)} 펜`));
+  const hlBtns = PALETTE.hl.map(c => tbtn('▬', { tool: 'hl', color: c, w: 0.01 }, c, `${colorName(c)} 형광펜`));
   let shapeColor = PALETTE.pen[2], fill = false;
   const SHAPES = [['line', '직선'], ['arrow', '화살표'], ['rect', '사각형'], ['ellipse', '원'], ['tri', '삼각형'], ['poly', '오각형']];
   const shapeBtns = SHAPES.map(([kind, label]) => {

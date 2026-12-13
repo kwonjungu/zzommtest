@@ -181,9 +181,10 @@ export const reissueCode = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/
 export const reassignSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/reassign`, {}); // { no, code, ver }
 export const kickSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/kick`, {});         // { no, blockedUntil, ver }
 export const unblockSeat = (rid, no) => tcall('POST', `/rooms/${enc(rid)}/seats/${no}/unblock`, {});
-// 수업 열기 → { lid, lesson }. 이미 진행 중이면 409 lesson_live 와 그 lid — 그 수업으로 이어 간다
-export async function openLesson(rid, mode) {
-  try { return await tcall('POST', `/rooms/${enc(rid)}/lessons`, mode ? { mode } : {}); }
+// 수업 열기 → { lid, lesson, prep? }. 이미 진행 중이면 409 lesson_live 와 그 lid — 그 수업으로 이어 간다
+// 다음 수업 준비함이 있으면 서버가 그 수업으로 옮긴다(prep: {moved, pages, questions, kept} 또는 {error, message}). keepPrep 이면 준비함을 남긴다
+export async function openLesson(rid, mode, { keepPrep = false } = {}) {
+  try { return await tcall('POST', `/rooms/${enc(rid)}/lessons`, { ...(mode ? { mode } : {}), ...(keepPrep ? { keepPrep: true } : {}) }); }
   catch (e) { if (e.code === 'lesson_live' && e.extra.lid) return { lid: e.extra.lid, resumed: true }; throw e; }
 }
 // { page, locks:{draw,chat}, attention, mode:'shared'|'mine', shownSid }
@@ -232,7 +233,12 @@ const passHeaders = () => { const p = loadPass(); return p ? { 'X-Class-Pass': p
 export const passValue = () => loadPass()?.pass || '';
 
 // ================= 초기 앱: 자료, 수업 순서, 진행, 질문(docs/MVP.md) =================
-const L = lid => `/lessons/${enc(lid)}`;
+// 다음 수업 준비함(lib/prep.js): 수업 id 자리에 prepKey(rid) 를 넣으면 같은 함수가 반의 준비함 경로(/rooms/:rid/prep)를 부른다.
+// 그래서 수업 내용 화면(runbar.js), 문서 올리기, 질문 만들기를 준비함에서도 그대로 쓴다. 준비함은 선생님만 쓴다
+const PREP = 'prep:';
+export const prepKey = rid => PREP + rid;
+export const isPrep = lid => String(lid || '').startsWith(PREP);
+const L = lid => isPrep(lid) ? `/rooms/${enc(lid.slice(PREP.length))}/prep` : `/lessons/${enc(lid)}`;
 export const createAsset = (lid, { name, pages, kind }) => tcall('POST', `${L(lid)}/assets`, { name, pages, kind });
 export const uploadPage = async (lid, assetId, n, blob, thumb) => requestBlob('PUT', `${L(lid)}/assets/${enc(assetId)}/pages/${n}${thumb ? '?thumb=1' : ''}`, { blob, headers: await teacherHeaders() });
 export const finishAsset = (lid, assetId) => tcall('POST', `${L(lid)}/assets/${enc(assetId)}/done`, {});
@@ -248,7 +254,7 @@ export const pollTally = (lid, pid) => tcall('GET', `${L(lid)}/polls/${enc(pid)}
 export const pollClose = (lid, pid) => tcall('POST', `${L(lid)}/polls/${enc(pid)}/close`, {});
 export const pollReveal = (lid, pid, picks = []) => tcall('POST', `${L(lid)}/polls/${enc(pid)}/reveal`, { picks });
 // 쪽 그림: 교사는 구글 토큰, 학생은 출입증. 주소를 남기지 않고 그때마다 서버가 권한을 본다(D-T03-2)
-export const pageBlob = async (lid, pageNo, { thumb = false } = {}) => requestBlob('GET', `${L(lid)}/pages/${pageNo}${thumb ? '?thumb=1' : ''}`, { headers: classCtx?.kind === 'teacher' ? await teacherHeaders() : passHeaders() });
+export const pageBlob = async (lid, pageNo, { thumb = false } = {}) => requestBlob('GET', `${L(lid)}/pages/${pageNo}${thumb ? '?thumb=1' : ''}`, { headers: classCtx?.kind === 'teacher' || isPrep(lid) ? await teacherHeaders() : passHeaders() });
 export const pageImage = async (lid, pageNo, opt) => URL.createObjectURL(await pageBlob(lid, pageNo, opt));
 export const studentCall = (method, path, body) => request(method, path, { body: body ?? (method === 'GET' ? undefined : {}), headers: passHeaders() });
 // 자동 퀴즈 문항 만들기(교사, Solar). 글은 교사 브라우저에서 뽑아 보낸다(설계서 7-6)

@@ -24,7 +24,8 @@ const ROOM_TREE = {
     access: {}, seats: {},
     notices: { reads: {} },
     tasks: { subs: {} },
-    quizzes: { runs: { students: {} } }
+    quizzes: { runs: { students: {} } },
+    prep: { assets: {}, drafts: {} }   // 다음 수업 준비함(lib/prep.js): prep/main 과 그 아래 자료 목록, 준비한 질문. 쪽 그림은 files 단계(class/{rid}/prep/)
 };
 // redis 는 tree 앞: 퀴즈 정답 키와 원표 키(class:quiz:<rid>:<qid>:<runId>:key|q<i>)를 회차 문서로 다시 만들기 때문(T02 D-T02-6)
 // files: 반 아래 모든 수업 자료(class/{rid}/). 수업 문서가 먼저 사라졌어도 반 정리에서 한 번 더 비운다
