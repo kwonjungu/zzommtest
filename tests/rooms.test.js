@@ -467,3 +467,68 @@ test('감사 3차 L4: 입장 중 번호 넘기기가 끼어도 새 학생 좌석
         assert.strictEqual(s.redis.keysLike(/^class:pt:/).length, 0, '물린 출입증은 남지 않음');
     } finally { s.close(); }
 });
+
+// ---- L15 같은 학교망(공인 IP 하나)에서 한 반이 동시에 들어올 때 ----
+// 저장소 왕복 시간을 흉내 낸다. 왕복이 0 이면 요청이 겹치지 않아 실제 교실에서 나는 문제가 보이지 않는다
+function slowRedis(s, ms = 8) {
+    const lag = () => new Promise(r => setTimeout(r, ms / 2 + Math.random() * ms));
+    for (const k of ['get', 'set', 'eval', 'decr', 'hget']) { const f = s.redis[k]; s.redis[k] = async (...a) => { await lag(); return f(...a); }; }
+}
+const badKeyCount = s => [...s.redis.data.entries()].filter(([k]) => k.startsWith('class:rl:joinbad:')).reduce((n, [, e]) => n + Number(e.v), 0);
+const WRONG = 'ZZZZ-ZZZZ';
+
+test('L15: 같은 IP 에서 30명이 동시에 들어오고 그중 8명이 코드를 한 번 틀려도, 모두 들어오고 아무도 429 를 받지 않는다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const { codes, room } = await makeRoom(s, 'u1', 30);
+        slowRedis(s);
+        const seen = {};
+        const go = async (body, dev) => { const r = await s.call('POST', '/join', { body, dev }); seen[r.status] = (seen[r.status] || 0) + 1; return r; };
+        const rs = await Promise.all(codes.map(async (c, i) => {
+            const dev = 'd' + i;
+            if (i < 8) assert.strictEqual((await go({ code: WRONG }, dev)).body.error, 'code_wrong');
+            // 화면과 같은 순서: 별명 없이 보내고, 처음이면 별명을 적어 다시
+            const first = await go({ code: c.code }, dev);
+            assert.strictEqual(first.body.error, 'nick_required', JSON.stringify(first.body));
+            return go({ code: c.code, nick: '별' + c.no }, dev);
+        }));
+        assert.deepStrictEqual(seen, { 404: 8, 409: 30, 200: 30 });
+        assert.deepStrictEqual(rs.map(r => r.body.no).sort((a, b) => a - b), codes.map(c => c.no));
+        for (const c of codes) assert.strictEqual(s.fb.docs.get(`class_rooms/${room.rid}/seats/${c.no}`).nick, '별' + c.no);
+        assert.strictEqual(badKeyCount(s), 8, '맞는 코드는 틀린 횟수에 남지 않는다');
+    } finally { s.close(); }
+});
+
+test('L15: 세 반 90명이 한꺼번에 눌러도 맞는 코드는 기다렸다 들어오고, 틀린 코드 상한 30번은 그대로 지킨다', async () => {
+    const s = setup();
+    try {
+        const all = [];
+        for (const u of ['u1', 'u2', 'u3']) { await consent(s, u); all.push(...(await makeRoom(s, u, 30)).codes); }
+        slowRedis(s);
+        const ok = await Promise.all(all.map((c, i) => s.call('POST', '/join', { body: { code: c.code, nick: '별' }, dev: 'd' + i })));
+        assert.deepStrictEqual([...new Set(ok.map(r => r.status))], [200]);
+        // 마구 맞히기: 기기를 바꿔 가며 한꺼번에 45번. 코드를 확인해 주는 것은 30번뿐
+        const bad = await Promise.all(Array.from({ length: 45 }, (_, i) => s.call('POST', '/join', { body: { code: WRONG }, dev: 'x' + i })));
+        assert.strictEqual(bad.filter(r => r.status === 404).length, 30);
+        assert.strictEqual(bad.filter(r => r.status === 429).length, 15);
+        // 상한이 찬 뒤에는 맞는 코드도 확인해 주지 않고(맞혔는지 알려 주면 안 된다) 기다리지 않고 바로 답한다
+        const t = Date.now(), r = await s.call('POST', '/join', { body: { code: all[0].code }, dev: 'd0' });
+        assert.strictEqual(r.status, 429); assert.ok(Number(r.headers.get('retry-after')) >= 1);
+        assert.ok(Date.now() - t < 400, '상한이 찼으면 바로 답해야 한다');
+        s.tick(60000);
+        assert.strictEqual((await s.call('POST', '/join', { body: { code: all[0].code }, dev: 'd0' })).status, 200, '다음 분에는 들어온다');
+    } finally { s.close(); }
+});
+
+test('L15: 한 학생이 단추를 마구 눌러도 같은 학교망의 다른 학생을 막지 못한다', async () => {
+    const s = setup();
+    try {
+        await consent(s);
+        const { codes } = await makeRoom(s, 'u1', 3);
+        const rs = [];
+        for (let i = 0; i < 45; i++) rs.push((await s.call('POST', '/join', { body: { code: WRONG }, dev: 'masher' })).status);
+        assert.strictEqual(rs.filter(x => x === 404).length, 10, '한 기기는 분당 10번만 확인해 준다');
+        assert.strictEqual((await s.call('POST', '/join', { body: { code: codes[0].code, nick: '별' }, dev: 'other' })).status, 200);
+    } finally { s.close(); }
+});
